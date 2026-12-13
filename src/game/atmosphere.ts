@@ -239,7 +239,7 @@ export function tide(g: T.Object3D, Y: number, home: boolean, fine: boolean) {
         0
       )
     );
-  const m = mesh(g, plane, mat, 0, Y, 0);
+  const m = mesh(g, plane, mat, 0, Y, home ? 0 : -62);
   m.castShadow = m.receiveShadow = false;
   return (t: number) => {
     clock.value = t;

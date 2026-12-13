@@ -2,6 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   world,
+  boatX,
+  drumY,
+  pulse,
+  pendulum,
+  road,
+  trenches,
   player,
   tick,
   idle,
@@ -114,6 +120,14 @@ test('mandatory checkpoint, respawn and tiebreaks, quota cannot overflow', () =>
   assert.equal(p.s, 25);
   p.s = 51;
   tick(w, new Map());
+  assert.equal(p.rank, 0);
+  assert.equal(p.cp, 2);
+  p.s = 74;
+  p.x = 3;
+  tick(w, new Map());
+  assert.equal(p.cp, 3);
+  p.s = 102;
+  tick(w, new Map());
   assert.equal(p.rank, 1);
   w.people.push(
     ...Array.from({ length: 15 }, (_, k) => ({
@@ -198,9 +212,16 @@ test('two idle humans and 14 bots complete the tournament using normal inputs', 
   for (let j = 0; j < 9000 && w.phase !== 'end'; j++) {
     const phase = w.phase;
     tick(w, new Map());
-    if (phase === 'ready' && w.phase === 'run') stages.push(w.people.length);
+    if (phase === 'ready' && w.phase === 'run' && !w.duel)
+      stages.push(w.people.length);
+    if (phase === 'run' && w.phase === 'score') {
+      assert(w.t < 89);
+      assert(w.people.filter((p) => p.rank).every((p) => p.cp === 3));
+    }
   }
   assert.deepEqual(stages, [16, 10, 6, 4]);
+  assert(w.duel);
+  assert.equal(w.people.find((p) => p.id === w.winner)?.crowns, 2);
   assert.equal(w.phase, 'end');
   assert.equal(w.order.length, 1);
 });
@@ -333,7 +354,7 @@ test('cloud final deck requires the checkpoint and admits four runners', () => {
   w.phase = 'run';
   w.timer = 90;
   w.people.forEach((p, i) =>
-    Object.assign(p, { s: 72.2, cp: i ? 1 : 0, ground: 9 })
+    Object.assign(p, { s: 144.2, y: 3.6, cp: i ? 3 : 2, ground: 18 })
   );
   tick(w, new Map());
   assert.deepEqual(w.order, [2, 3, 4, 5]);
@@ -355,4 +376,91 @@ test('opposite sweeper stays harmless during its warning and can be jumped', () 
   move(w, p, idle(), h);
   assert.equal(p.bumps, 1);
   assert(p.vs < 0);
+});
+
+test('ferry carries the rider, the oar strikes and the port checkpoint is retained', () => {
+  const { w, p, run } = scene();
+  Object.assign(p, { s: 61, cp: 2, x: boatX(0, 0, -1), ground: 12 });
+  run(18);
+  assert(Math.abs(p.x - boatX(0, w.t, -1)) < 0.0001);
+  Object.assign(p, { s: 74, x: 2.9, ground: 11 });
+  run();
+  assert.equal(p.cp, 3);
+  w.t = 0;
+  Object.assign(p, { s: 77, x: 0, ground: 11 });
+  run();
+  assert(p.bumps > 0);
+  Object.assign(p, { s: 80, y: -3, ground: -1 });
+  run(54);
+  assert.equal(p.s, 74);
+  assert.equal(p.ground, 11);
+});
+test('three canyon gaps have no floor, pendulum strikes are timed and checkpoint three resets on the hill', () => {
+  const { w, p, run } = scene(2);
+  for (const s of trenches) {
+    assert.equal(surface(w, road(s), s)[0], -1);
+    assert.equal(surface(w, road(s - 2.1), s - 2.1)[0], 0);
+  }
+  Object.assign(p, { s: 113, y: hill(113), x: pendulum(0, 0).x, cp: 2 });
+  run();
+  assert(p.vx > 0 && p.stun > 0);
+  Object.assign(p, {
+    s: 154,
+    y: hill(154),
+    x: road(154),
+    vx: 0,
+    vy: 0,
+    vs: 0,
+    ground: 0
+  });
+  run(1);
+  assert.equal(p.cp, 3);
+  Object.assign(p, { s: 163, y: hill(163) - 3, ground: -1 });
+  run(51);
+  assert.equal(p.s, 154);
+  assert.equal(p.y, hill(154));
+});
+test('elevators carry riders vertically and wind changes direction between decks', () => {
+  const { w, p, run } = scene(3);
+  Object.assign(p, { ground: 11, x: drumX(11, 0), s: 85.5, y: drumY(11, 0) });
+  run(24);
+  assert.equal(p.y, drumY(11, w.t));
+  for (const s of [85, 121]) {
+    Object.assign(p, { ground: -1, s, y: 5, x: 0, vy: 0 });
+    run(10);
+    assert(s === 85 ? p.x > 0 : p.x < 0);
+  }
+});
+test('the duel excludes eliminated runners, pulse can be jumped and two wins are required', () => {
+  const w = world();
+  w.people = Array.from({ length: 4 }, (_, i) => player(i + 1, '', 0));
+  nextRound(w, 4);
+  const [a, b, c, d] = w.people;
+  c.out = d.out = true;
+  resolveFinal(w, w.people);
+  assert(w.duel && c.out && d.out);
+  w.phase = 'run';
+  w.t = 2;
+  Object.assign(a, { x: pulse(w), s: 0, y: 1.3, ground: -1 });
+  move(w, a, idle(), h);
+  assert(!a.stun);
+  a.y = 0;
+  move(w, a, idle(), h);
+  assert(a.stun);
+  b.out = true;
+  resolveFinal(w, [a, b]);
+  assert.equal(a.crowns, 1);
+  assert.equal(w.phase, 'ready');
+  assert(!b.out && c.out && d.out);
+  w.phase = 'run';
+  a.out = b.out = true;
+  resolveFinal(w, [a, b]);
+  assert.equal(a.crowns, 1);
+  assert.equal(b.crowns, 0);
+  w.phase = 'run';
+  b.out = true;
+  resolveFinal(w, [a, b]);
+  assert.equal(w.phase, 'end');
+  assert.equal(w.winner, a.id);
+  assert.equal(a.crowns, 2);
 });

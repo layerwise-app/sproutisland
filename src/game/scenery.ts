@@ -190,7 +190,8 @@ export function groveTree(
   y: number,
   z: number,
   r: number,
-  orange = false
+  orange = false,
+  apple = false
 ) {
   const a = group(g, x, y, z);
   const rand = randomStream(Math.floor(1789 * x + z * 123));
@@ -209,7 +210,7 @@ export function groveTree(
     rod(a, bark, -0.12, 0.82, 0, u, h, v, 0.084);
     ball(
       a,
-      i % 2 ? '#377a28' : '#468926',
+      apple ? '#527528' : i % 2 ? '#377a28' : '#468926',
       u,
       h - 0.04,
       v,
@@ -246,7 +247,7 @@ export function groveTree(
       rod(fruit, bark, 0, 0.11, 0, 0, 0.25, 0, 0.019);
       ball(
         fruit,
-        orange ? '#ff8a0b' : '#ffda09',
+        apple ? '#f42739' : orange ? '#ff8a0b' : '#ffda09',
         0,
         0,
         0,

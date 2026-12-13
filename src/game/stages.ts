@@ -17,6 +17,12 @@ import {
 import { orange } from './orange.ts';
 import { cloud, sea, rng, bunting, tree } from './island.ts';
 import {
+  swings,
+  trenches,
+  inTrench,
+  pendulum,
+  swingAngle,
+  pulse,
   road,
   hill,
   ramp,
@@ -158,7 +164,7 @@ function terraces(g: G) {
       );
     };
     const steps = 34;
-    for (let j = 0; j <= 240; j++) {
+    for (let j = 0; j <= 450; j++) {
       const s = j * 0.5 - 7;
       for (let q = 0; q <= steps; q++) {
         const d = 7.22 + q * 0.5;
@@ -194,7 +200,7 @@ function terraces(g: G) {
     geo.setIndex(faces);
     geo.computeVertexNormals();
     mesh(g, geo, mineral('#93c835', 'grass'), 0, 0, 0);
-    for (let i = 0; i < 113; i++) {
+    for (let i = 0; i < 216; i++) {
       const s = i - 4;
       if ((k === 1 && s > 39 && s < 77) || Math.abs(s - 60) < 2.2) continue;
       const d = 7.62 + rng1() * 0.41;
@@ -222,7 +228,7 @@ function terraces(g: G) {
             0.103 + rng1() * 0.066,
             j === 1 ? '#fff5dc' : '#ffcd21'
           ).rotation.x = -0.53;
-      if (i % 8 === 0)
+      if (i % 8 === 0 && s < 110)
         tree(
           g,
           road(s) + k * 9.75,
@@ -246,14 +252,21 @@ function terraces(g: G) {
   }
 }
 
-export function orchard(g: G, fine = true) {
+export function orchard(g: G, fine = true, camera?: T.Camera) {
   const fixed = group(g),
     rand = rng();
   const ocean = sea(g, -5, false, fine);
   for (let j = 0; j < 24; j++) {
     const x = Math.sin(j) * 56,
       s = 44 + 77 * Math.cos(j);
-    cloud(fixed, x, 14 + 6 * Math.sin(j * 5), -s, 3, '#ffe7cc');
+    cloud(
+      fixed,
+      Math.abs(x) < 19 && s > 60 ? x + 29 : x,
+      14 + 6 * Math.sin(j * 5),
+      -s,
+      3,
+      '#ffe7cc'
+    );
     if (j % 3 === 0) ball(fixed, '#dcac7b', x, -4, -s, 7, 6, 7);
   }
   ball(fixed, '!#fff7bc', -31, 12, -72, 3.58, 3.58, 3.58, 56);
@@ -302,7 +315,7 @@ export function orchard(g: G, fine = true) {
     idx = [],
     colors = [];
   // Continuous ribbon, with the same centerline as the collision surface.
-  for (let i = 0; i <= 456; i++) {
+  for (let i = 0; i <= 864; i++) {
     const s = -5 + i * 0.25,
       x = road(s),
       y = hill(s);
@@ -310,15 +323,17 @@ export function orchard(g: G, fine = true) {
       coords.push(x + b, y, -s);
       texCoords.push(b * 0.37, s * 0.37);
       colors.push(
-        ...new T.Color(Math.abs(b) === 7 ? '#ffce8d' : '#ff985b').toArray()
+        ...new T.Color(
+          Math.abs(b) === 7 ? '#ffce8d' : s > 102 ? '#ffad74' : '#ff985b'
+        ).toArray()
       );
     }
-    if (i > 0 && Math.abs(s - 0.125 - C.mill) > C.gap)
+    if (!inTrench(s - 0.125) && i > 0 && Math.abs(s - 0.125 - C.mill) > C.gap)
       for (let j = 0; j < 9; j++) {
         const a = (i - 1) * 10 + j;
         idx.push(a, a + 1, a + 10, a + 1, a + 11, a + 10);
       }
-    if (i % 4 === 0 && Math.abs(s - C.mill) > C.gap) {
+    if (!inTrench(s) && i % 4 === 0 && Math.abs(s - C.mill) > C.gap) {
       for (const k of [-1, 1]) {
         if (k === 1 && s > 41 && s < 75) continue;
         const m = box(
@@ -335,7 +350,7 @@ export function orchard(g: G, fine = true) {
         );
         m.rotation.y = -Math.atan(road(s + 0.5) - road(s - 0.5));
       }
-      if (i % 12 === 0) {
+      if (i % 12 === 0 && trenches.every((z) => Math.abs(z - s) > 9)) {
         if (Math.abs(s - C.mill) > 8)
           ball(fixed, '#de9964', x + 1, y - 4.1, -s, 9.65, 3.95, 6.5);
         else {
@@ -363,8 +378,9 @@ export function orchard(g: G, fine = true) {
   geometry.computeVertexNormals();
   mesh(fixed, geometry, mineral('#fffaf2', 'path'), 0, 0, 0);
   for (const k of [-2.31, 2.31, -6.43, 6.43]) {
-    for (let s = -5; s < 109; s += 0.5) {
+    for (let s = -5; s < 211; s += 0.5) {
       if (
+        inTrench(s + 0.25) ||
         Math.abs(s + 0.25 - C.mill) < C.gap ||
         (Math.abs(k) < 3 && s % 3 >= 1.5)
       )
@@ -382,7 +398,7 @@ export function orchard(g: G, fine = true) {
       );
     }
   }
-  for (const s of [36, 102]) {
+  for (const s of [36, 102, 154, 204]) {
     const line = group(fixed, road(s), hill(s) + 0.018, -s);
     for (let j = -9; j <= 9; j++)
       box(
@@ -397,11 +413,12 @@ export function orchard(g: G, fine = true) {
         0.009,
         1
       );
-    bunting(line, 6.6, 0, 5);
+    bunting(line, 6.6, 0, 7.46);
   }
-  cyl(fixed, cream, road(106), hill(106) + 2.5, -107, 2.68, 5.65, 1.54);
-  cyl(fixed, red, road(106), hill(106) + 6.5, -107, 2.1, 2.72, 0.07);
-  const top = windmill(g, road(106), hill(106) + 4.2, -104, 0.68);
+  cyl(fixed, cream, road(209), hill(209) + 2.5, -209, 2.68, 5.65, 1.54);
+  cyl(fixed, red, road(209), hill(209) + 6.5, -209, 2.1, 2.72, 0.07);
+  const top = windmill(g, road(209), hill(209) + 4.2, -206, 0.68);
+  const press = applePass(fixed, g, camera);
   crossing(fixed);
   const hub = windmill(g, 0, hill(C.mill) + C.spindle, -C.mill, 1);
   const oranges = Array.from({ length: 8 }, () => {
@@ -514,6 +531,7 @@ export function orchard(g: G, fine = true) {
   batch(fixed);
   return (w: World) => {
     ocean(w.t);
+    press(w.t);
     hub.rotation.z = millAngle(w.t);
     top.rotation.z = w.t * 0.48;
     const balls = fruit(w.t);
@@ -552,7 +570,7 @@ export function orchard(g: G, fine = true) {
     });
   };
 }
-const finish = ['#ff3945', '#ff8a12', '#ffca39'].map(
+const finish = ['#ff3945', '#ff8a12', '#ffca39', '#74d4ff'].map(
   (color) =>
     new T.MeshStandardMaterial({ color, vertexColors: true, roughness: 0.57 })
 );
@@ -736,12 +754,22 @@ export function bloom(g: G) {
       i % 2 ? '#fffade' : '#ff8d30'
     ).rotation.x = -1.25;
   }
+  const surge = group(g);
+  const front = ring(surge, '!#fffdf9', 0, 0.39, 0, 1, 0.041);
+  const edge = ring(surge, '!#19f5ff', 0, 0.27, 0, 1, 0.071);
+  const core = ring(surge, '!#9d47ff', 0, 0.13, 0, 0.97, 0.072);
+  const duelMaterial = finish[3];
   const breeze = Array.from({ length: 16 }, (_, j) =>
     ball(g, j % 2 ? '#c9ed24' : '#70c024', 0, 0, 0, 0.35, 0.093, 0.17)
   );
   return (w: World) => {
     const marks = warning(w);
     const podium = w.phase === 'end';
+    const r = pulse(w);
+    surge.visible = w.duel && !podium && w.phase === 'run' && r < 10.5;
+    const radius = Math.max(1.23, r);
+    for (const m of [front, edge, core]) m.scale.set(radius, radius, 1.4);
+    surge.position.y = r < 1.23 ? 0.22 * Math.sin(w.t * 16) : 0;
     bar.visible = !podium;
     fixed.position.y = podium ? -2.4 : 0;
     stand.visible = podium;
@@ -754,7 +782,10 @@ export function bloom(g: G) {
       cross.visible = marks[0] === j;
       lines.visible = marks[1] === j;
       cross.scale.setScalar(1 + Math.sin(w.t * 14) * 0.089);
-      m.material = finish[cross.visible ? 0 : lines.visible ? 1 : 2];
+      m.material =
+        w.duel && !cross.visible && !lines.visible
+          ? duelMaterial
+          : finish[cross.visible ? 0 : lines.visible ? 1 : 2];
       const drop = fall
         ? j === w.dropped.at(-1)
           ? clamp((w.t - w.fallAt) * 2.4, 0, 1)
@@ -785,4 +816,199 @@ export function bloom(g: G) {
       m.rotation.z = 0.4 * Math.sin(w.t * 8 + i);
     });
   };
+}
+
+const appleSkin = new T.MeshStandardMaterial({
+  vertexColors: true,
+  color: '#ff2746',
+  roughness: 0.26
+});
+function applePass(fixed: G, g: G, camera?: T.Camera) {
+  const iron = '#384973',
+    plum = '#98334a',
+    oak = mineral('#af6336', 'wood');
+  const rand = rng(405);
+  const canyon = group(g);
+  for (let i = 0; i < 24; i++) {
+    const s = 106 + i * 5;
+    const x = (i % 2 ? -1 : 1) * (22 + rand() * 9);
+    const y = hill(s) + (i % 2 ? -7 : 3);
+    for (let j = 0; j < 4; j++) {
+      const h = 8 + rand() * 9,
+        u = x + j * 1.98;
+      cyl(
+        canyon,
+        j % 2 ? '#cc6767' : '#e18b68',
+        u,
+        y + h * 0.5 - 9,
+        -s,
+        4.1,
+        h,
+        2.6,
+        11
+      );
+      cyl(canyon, '#eeab6d', u, y + h - 9, -s, 2.74, 0.59, 2.71, 11);
+      ball(
+        canyon,
+        j % 2 ? '#fe9533' : '#ff6545',
+        u,
+        y + h - 8.37,
+        -s,
+        2.24,
+        1.05,
+        2.17
+      );
+    }
+    if (i % 3 === 0) cloud(canyon, x, 22 + rand() * 7, -s - 12, 2.2, '#ffddbc');
+    if (i % 2 === 0)
+      for (const k of [-1, 1]) {
+        const u = road(s) + k * 10.3,
+          v = hill(s) + (k === 1 ? 1.4 : -1);
+        tree(canyon, u, v - 0.24, -s, 1.43 + rand() * 0.37, true, true);
+        tuft(canyon, u - k * 1.38, v - 0.04, -s, 0.94, i);
+        for (let j = 0; j < 4; j++)
+          flower(
+            canyon,
+            u - k * 1.43,
+            v + 0.24,
+            -s + j * 0.58,
+            0.14,
+            j % 2 ? milk : gold
+          );
+      }
+  }
+  for (let j = 0; j < 12; j++)
+    cloud(
+      canyon,
+      34 * Math.sin(j),
+      25 + rand() * 8,
+      -221 + 9 * Math.cos(j),
+      3.1,
+      '#ffeda4'
+    );
+  batch(canyon, false);
+  for (const z of trenches) {
+    for (const k of [-1, 1]) {
+      const s = z + 2 * k,
+        x = road(s);
+      box(fixed, oak, x, hill(s) - 3.28, -s - k * 0.27, 14, 6.52, 0.54);
+      for (let i = -9; i <= 9; i++)
+        box(
+          fixed,
+          i % 2 ? milk : red,
+          x + i * 0.72,
+          hill(s) + 0.028,
+          -s - k * 0.17,
+          0.72,
+          0.057,
+          0.38,
+          0.019,
+          1
+        );
+      for (let j = 0; j < 4; j++)
+        rod(
+          fixed,
+          '#c56b34',
+          x - 5.4 + j * 3.6,
+          hill(s) - 0.51,
+          -s,
+          x - 5.4 + j * 3.6,
+          hill(s) - 9,
+          -s,
+          0.39
+        );
+    }
+    for (const d of [3.4, 4.21]) {
+      const s = z - d;
+      for (const lane of [-4, 0, 4])
+        for (const k of [-1, 1])
+          box(
+            fixed,
+            milk,
+            road(s) + lane + k * 0.52,
+            hill(s) + 0.041,
+            -s,
+            1.28,
+            0.065,
+            0.31,
+            0.03
+          ).rotation.set(0.108, -k * 0.52, 0);
+    }
+  }
+  const apple = geom('apple', () => {
+    const geo = new T.SphereGeometry(1, 56, 40),
+      v = geo.attributes.position,
+      tint = [];
+    for (let i = 0; i < v.count; i++) {
+      const x = v.getX(i),
+        y = v.getY(i),
+        z = v.getZ(i),
+        r = x * x + z * z;
+      const scale =
+        1.48 * (1 + 0.145 * y + 0.022 * Math.sin(Math.atan2(x, z) * 5) * r);
+      v.setXYZ(i, x * scale, 1.48 * y - 0.38 * y * Math.exp(-r * 8), z * scale);
+      tint.push(1, 0.72 + 0.18 * y, 0.72 + 0.23 * y);
+    }
+    geo.setAttribute('color', new T.Float32BufferAttribute(tint, 3));
+    geo.computeVertexNormals();
+    return geo;
+  });
+  const shell = appleSkin;
+  const heads = swings.map((s, i) => {
+    const frame = group(fixed, road(s), hill(s), -s);
+    for (const k of [-1, 1]) {
+      const x = k * 7.25;
+      box(frame, oak, x, 3.45, 0, 0.67, 8.92, 0.68);
+      rod(frame, oak, x, 4.52, 0, k * 4.42, 7.6, 0, 0.27);
+      for (const h of [1, 4.5, 7.52]) {
+        box(frame, iron, x, h, 0, 0.81, 0.4, 0.82);
+        ball(frame, gold, x, h, 0.42, 0.107);
+      }
+    }
+    box(frame, oak, 0, 7.53, 0, 15.75, 0.79, 0.81);
+    box(frame, plum, 0, 8, 0, 16, 0.21, 1);
+    cyl(frame, iron, 0, 7.53, 0, 0.63, 1.35).rotation.x = Math.PI / 2;
+    ball(frame, gold, 0, 7.53, 0.7, 0.39, 0.39, 0.18);
+    const pivot = group(g, road(s), hill(s) + 7.53, -s);
+    for (let j = 0; j < 10; j++)
+      cyl(pivot, j % 2 ? milk : plum, 0, -0.5 - j * 0.46, 0, 0.11, 0.47);
+    cyl(pivot, oak, 0, -4.85, 0, 0.137, 0.87);
+    mesh(pivot, apple, shell, 0, -6.25, 0);
+    for (const k of [-1, 1]) blade(pivot, 0, -4.61, 0, 1.36, k * 1.48, 1.42, 1);
+    batch(pivot);
+    const shadow = blob(g, 0, 0, 0, 2.14, 1.64);
+    shadow.rotation.x += 0.108;
+    const track = group(frame);
+    track.rotation.x = 0.108;
+    for (let j = -8; j <= 8; j++)
+      box(
+        track,
+        j % 2 ? plum : milk,
+        j * 0.75,
+        0.021,
+        0,
+        0.61,
+        0.042,
+        0.17,
+        0.01,
+        1
+      );
+    return (t: number) => {
+      pivot.rotation.z = swingAngle(i, t);
+      const pt = pendulum(i, t);
+      // Cull foreground pendulums only once the follow camera has
+      // passed the runner through the gate.
+      const dz = (camera?.position.z ?? 20) + s;
+      pivot.visible = !(
+        camera &&
+        dz >= -1.6 &&
+        dz < 4.25 &&
+        Math.abs(camera.position.x - pt.x) < 2.61
+      );
+      shadow.visible = pivot.visible;
+      shadow.position.set(pt.x, hill(s) + 0.035, -s);
+      shadow.material.opacity = 0.76 / (pt.y - hill(s));
+    };
+  });
+  return (t: number) => heads.forEach((fn) => fn(t));
 }

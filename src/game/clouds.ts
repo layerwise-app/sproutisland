@@ -17,6 +17,8 @@ import {
   cloudPath,
   deck,
   drumX,
+  drumY,
+  crosswind,
   drumRadius,
   launchDrum,
   type World
@@ -123,34 +125,34 @@ function chevron(g: T.Object3D, x: number, z: number, color: string) {
 export function cloudCourse(g: T.Object3D) {
   const env = group(g),
     rand = rng(137);
-  for (let i = 0; i < 124; i++) {
+  for (let i = 0; i < 166; i++) {
     const h = i % 3 === 0;
     cloud(
       env,
       (i % 2 ? 1 : -1) * (h ? 22 + rand() * 24 : rand() * 23),
       h ? rand() * 9 - 6 : -8 - rand() * 6,
-      9 - rand() * 107,
+      9 - rand() * 187,
       1.9 + rand() * 2.45,
       ['#c5caff', '#edfaff', '#ffe2fb'][i % 3]
     );
   }
-  for (let j = 0; j < 12; j++)
+  for (let j = 0; j < 18; j++)
     balloon(
       env,
       (j % 2 ? 1 : -1) * (10 + rand() * 9),
       rand() * 7 - 0.25,
-      -4 - j * 7,
+      -4 - j * 8.5,
       1 + rand() * 0.76,
       [orange, plum, mint, gold][j % 4]
     );
-  for (const i of [0, 4, 9]) {
-    const b = group(env, 0, 0, -cloudPath[i]);
+  for (const i of [0, 4, 9, 14, 18]) {
+    const b = group(env, 0, drumY(i, 0), -cloudPath[i]);
     const d = i === 4 ? 8 : 10;
     box(b, plum, 0, -0.82, 0, 13.7, 1.56, d, 0.68);
     box(b, '#1ad2ee', 0, -0.4, 0, 13.72, 0.68, d, 0.29);
     box(
       b,
-      i === 4 ? '#ffca31' : '#83f5ec',
+      i !== 0 && i !== 18 ? '#ffca31' : '#83f5ec',
       0,
       -0.155,
       0,
@@ -164,10 +166,10 @@ export function cloudCourse(g: T.Object3D) {
       for (let j = 0; j < 5; j++)
         ball(b, milk, k * 6, -1.32, j * 1.8 - 3.6, 1.45, 0.98, 1.4);
     }
-    if (i !== 9)
+    if (i !== 18)
       for (let j = -2; j <= 2; j++) chevron(b, j * 2.28, 1 - d / 2, milk);
-    if (i === 4) bunting(b, 6, 0, 5.9);
-    if (i === 9) {
+    if (i && i !== 18) bunting(b, 6, 0, 7.25);
+    if (i === 18) {
       bunting(b, 6, 2, 5.6);
       for (let j = 0; j < 20; j++)
         for (let k = 0; k < 2; k++)
@@ -184,6 +186,77 @@ export function cloudCourse(g: T.Object3D) {
           );
     }
   }
+  const winds = [81, 90, 100, 119, 127, 135].map((s) => {
+    const side = Math.sign(crosswind(s));
+    const fixture = group(env, -side * 7.8, s > 108 ? 3 : 1, -s);
+    cyl(fixture, plum, 0, -1, 0, 0.105, 8);
+    for (let i = 0; i < 4; i++)
+      cyl(
+        fixture,
+        i % 2 ? mint : gold,
+        0,
+        -4.74 + i * 0.27,
+        0,
+        0.84 - i * 0.12,
+        0.26,
+        0.76 - i * 0.12
+      );
+    ball(fixture, milk, 0, 3, 0, 0.23);
+    const sock = group(g, -side * 7.8, s > 108 ? 6 : 4, -s);
+    for (let j = 0; j < 7; j++)
+      cyl(
+        sock,
+        j % 2 ? milk : orange,
+        side * (j * 0.37 + 0.67),
+        0,
+        0,
+        0.56 - 0.051 * j,
+        0.38,
+        0.508 - 0.051 * j
+      ).rotation.z = (-side * Math.PI) / 2;
+    for (const n of [-1, 1])
+      rod(sock, milk, 0, 0, 0, side * 0.54, n * 0.49, 0, 0.035);
+    batch(sock);
+    const air = group(g);
+    for (let j = 0; j < 9; j++)
+      ball(
+        air,
+        '!#ffffeb',
+        rand() * 5,
+        rand() * 1.3,
+        rand() * 4,
+        0.42 + rand() * 0.49,
+        0.028,
+        0.033,
+        8
+      );
+    batch(air, false);
+    return (t: number) => {
+      sock.rotation.z = side * (0.12 * Math.sin(t * 6 + s) - 0.12);
+      air.position.set(
+        side * (((t * 7.8 + s) % 18) - 9) - 2,
+        s > 108 ? 3.38 : 1.38,
+        -s
+      );
+    };
+  });
+  // The far arch marks the landing after the final glide.
+  const arch = group(env, 0, 3.6, -146);
+  for (let i = 0; i < 5; i++) {
+    const arc = mesh(
+      arch,
+      geom(
+        'rainbow' + i,
+        () => new T.TorusGeometry(8 + i * 0.65, 0.34, 12, 76, Math.PI)
+      ),
+      [mint, '#399eff', plum, '#ff518f', gold][i],
+      0,
+      0,
+      0
+    );
+    arc.castShadow = false;
+  }
+  for (const k of [-1, 1]) cloud(arch, k * 9, -0.48, 0, 1.75);
   batch(env, false);
   const drums = cloudPath.map((s, i) => {
     if (deck(i)) return null;
@@ -191,7 +264,7 @@ export function cloudCourse(g: T.Object3D) {
     const jump = launchDrum(i),
       r = drumRadius(i);
     const base = jump ? orange : plum,
-      trim = jump ? gold : mint;
+      trim = jump ? gold : i >= 10 ? '#ed69c1' : mint;
     cyl(g1, base, 0, -0.66, 0, r - 0.08, 1.14, r - 0.08, 48);
     for (const y of [-1.14, -0.19]) ring(g1, trim, 0, y, 0, r - 0.14, 0.155);
     for (let j = 0; j < 20; j++) {
@@ -271,9 +344,11 @@ export function cloudCourse(g: T.Object3D) {
     batch(g1);
     return g1;
   });
-  return (w: World) =>
+  return (w: World) => {
+    winds.forEach((f) => f(w.t));
     drums.forEach((g, i) => {
       if (!g) return;
+      g.position.y = drumY(i, w.t);
       g.position.x = drumX(i, w.t);
       const land = Math.max(
         0,
@@ -281,4 +356,5 @@ export function cloudCourse(g: T.Object3D) {
       );
       g.scale.y = 1 - 0.13 * Math.sin((Math.PI * land) / 0.19);
     });
+  };
 }

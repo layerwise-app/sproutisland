@@ -493,3 +493,106 @@ button.blue {
   color: white;
   box-shadow: 0 2px 1px #095366;
 }
+
+.course-meter,
+.duel-score {
+  position: absolute;
+  top: calc(3.4% + clamp(48px, 4vw, 60px));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  color: white;
+  font:
+    600 14px Fredoka,
+    system-ui,
+    sans-serif;
+  pointer-events: none;
+}
+.course-meter {
+  flex-direction: column;
+  gap: 7px;
+  width: clamp(180px, 18vw, 280px);
+  border-radius: 16px;
+  background: #083b58d9;
+  padding: 7px 16px 12px;
+}
+.course-meter > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+}
+.course-meter .track {
+  position: relative;
+  height: 6px;
+  background: #bce0ea63;
+  border-radius: 6px;
+}
+.track i {
+  height: 100%;
+  border-radius: inherit;
+  background: #b5f538;
+  transition: width 0.1s linear;
+}
+.track em {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  transform: translateX(-50%) rotate(45deg);
+  border: 2px solid #063c58;
+  border-radius: 3px;
+  background: white;
+}
+.track em.saved {
+  background: #ffcd28;
+}
+.duel-score > span {
+  background: #083b58e8;
+  border-radius: 24px;
+  padding: 6px 12px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+.duel-score i {
+  width: 15px;
+  height: 15px;
+  border: 1.5px solid white;
+  border-radius: 5px;
+}
+.duel-score strong {
+  font-size: 20px;
+  color: #ffdb44;
+}
+.duel-score + .go {
+  top: max(21%, 135px);
+}
+@media (max-width: 600px) {
+  .course-meter,
+  .duel-score {
+    top: calc(3.4% + 40px);
+    font-size: 12px;
+    gap: 6px;
+  }
+  .duel-score > span {
+    padding: 4px 8px;
+    max-width: 46vw;
+    overflow: hidden;
+  }
+  .duel-score + .go {
+    top: max(20%, 110px);
+  }
+}
+
+.duel-score .duel-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.duel-score i,
+.duel-score strong {
+  flex: none;
+}

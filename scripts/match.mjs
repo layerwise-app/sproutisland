@@ -114,7 +114,12 @@ async function drive(i, round) {
     let x = 0,
       s = 1,
       j = false;
-    if (round === 1) {
+    if (round === 1 && p.cp >= 2) {
+      const go = botInput(w, p);
+      x = go.x;
+      s = go.s;
+      j = go.j || go.g;
+    } else if (round === 1) {
       if (!p.cp) {
         x = -3.6 - p.x;
         j = (p.ground === 3 && p.s > 16.4) || (p.ground === 0 && p.s > 2.93);
@@ -134,7 +139,7 @@ async function drive(i, round) {
     } else if (round === 2) {
       const orange = fruit(w.t).find((a) => a.s >= p.s - 0.4 && a.s < p.s + 20);
       x = road(p.s + 2.9) + (orange?.gap ?? 0) - p.x - p.vx * 0.13;
-      if (p.s > 50 && p.s < 63) {
+      if ((p.s > 50 && p.s < 63) || p.s >= 102) {
         const go = botInput(w, p);
         x = go.x - p.vx * 0.18;
         j = go.j || go.g;
@@ -213,7 +218,16 @@ async function play() {
   assert.deepEqual(botNames(state[1]), roster);
   console.log('identical names', roster.join(', '));
   if (release) {
-    await Promise.all([drive(0, 1), drive(1, 1)]);
+    const start = Promise.all([drive(0, 1), drive(1, 1)]);
+    await until(
+      () =>
+        state[0].people.some((p) => p.cp >= 2) || state[0].phase === 'score',
+      124000
+    );
+    await screenshot('harbor');
+    await wait(3600);
+    await screenshot('ferry');
+    await start;
     for (const h of history)
       for (let i = 0; i < 2; i++)
         assert(
@@ -300,9 +314,9 @@ async function play() {
       );
     }
   }
-  await until(() => state[0].phase === 'score', 98000);
+  await until(() => state[0].phase === 'score', 126000);
   for (let r = 1; r <= 3; r++) {
-    await until(() => state[1].phase === 'score', 96000);
+    await until(() => state[1].phase === 'score', 126000);
     const n = [16, 10, 6, 4][r];
     assert.equal(state[0].order.length, n);
     assert.deepEqual(state[0].order, state[1].order);
@@ -334,13 +348,27 @@ async function play() {
         [15, 'citrus'],
         [39, 'valley'],
         [48, 'windmill'],
-        [54, 'crossing']
+        [54, 'crossing'],
+        [105, 'apples'],
+        [122, 'ravine'],
+        [164, 'pass']
       ];
       while (shots.length && state[0].phase === 'run') {
         const p = state[0].people.find((a) => !a.rank && !a.out);
         if (p?.s >= shots[0][0]) await screenshot(shots.shift()[1]);
         await wait(45);
       }
+    }
+    if (r === 2) {
+      await until(
+        () =>
+          state[0].people.some((p) => p.cp === 2) || state[0].phase === 'score',
+        125000
+      );
+      await wait(2600);
+      await screenshot('crosswind');
+      await wait(3500);
+      await screenshot('rainbow');
     }
     if (r === 3) {
       await a.mouse.move(428, 372);
@@ -352,9 +380,27 @@ async function play() {
       await screenshot('twins');
     }
     await driving;
-    if (r < 3) await until(() => state[0].phase === 'score', 95000);
+    if (r < 3) await until(() => state[0].phase === 'score', 126000);
+  }
+  await until(() => state.every((w) => w.duel), 120000);
+  await screenshot('duel');
+  let lastScore = -1;
+  while (state[0].phase !== 'end') {
+    await until(() => state[0].phase === 'run' || state[0].phase === 'end');
+    if (state[0].phase === 'end') break;
+    const score = state[0].people.reduce((n, p) => n + p.crowns, 0);
+    if (score !== lastScore) {
+      lastScore = score;
+      const pair = Promise.all([drive(0, 4), drive(1, 4)]);
+      await wait(2110);
+      await screenshot('pulse-' + score);
+      await pair;
+    }
+    await until(() => state[0].phase !== 'run', 120000);
   }
   await until(() => state.every((s) => s.phase === 'end'), 120000);
+  for (const w of state)
+    assert.equal(w.people.find((p) => p.id === w.winner).crowns, 2);
   assert.equal(state[0].winner, state[1].winner);
   console.log('champion', state[1].winner);
   await wait(850);

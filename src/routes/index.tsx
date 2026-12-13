@@ -14,7 +14,7 @@ import {
   UsersRound,
   RefreshCw
 } from 'lucide-react';
-import { colors, quota } from '~/game/sim';
+import { colors, quota, C, lines, crosswind, respawnS } from '~/game/sim';
 import '@fontsource/lilita-one/latin-400.css';
 import '~/styles/game.css';
 export const Route = createFileRoute('/')({
@@ -118,7 +118,7 @@ const goals = [
   '踩过黄旗码头，躲开横浪，冲向灯塔！',
   '躲开滚橘，跳过风车下的沟壑，跑到山顶！',
   '踩准移动鼓面，在金鼓上起跳，按住空格滑翔！',
-  '跳过双扫杆，躲开红叉！滚轮调节镜头远近。'
+  '跳过扫杆，躲开红叉！剩两人进入三局两胜。'
 ];
 const zhNames = [
   '青柠小芽',
@@ -245,6 +245,14 @@ function Game() {
   const alive = w?.people.filter((p) => !p.out && !p.rank) ?? [],
     target = alive.find((p) => p.id === api.watch) ?? alive[0];
   const winner = w?.people.find((p) => p.id === w.winner);
+  const focus = me && !me.out && !me.rank ? me : target;
+  const duelists = w?.duel
+    ? w.people.filter((p) => !p.out || p.crowns === 2)
+    : [];
+  const progress =
+    focus && w && w.round < 4
+      ? Math.max(0, Math.min(100, (100 * focus.s) / lines[w.round]))
+      : 0;
   function cycle(n: number) {
     api.watch =
       alive[(alive.indexOf(target) + n + alive.length) % alive.length]?.id ?? 0;
@@ -471,33 +479,107 @@ function Game() {
             <b>
               {w.round < 4
                 ? l('晋级 ', 'Qualified ') + w.order.length + ' / ' + quota(w)
-                : l('生存 ', 'Left ') +
-                  (w.phase === 'end' ? 1 : alive.length) +
-                  ' / ' +
-                  w.people.length}
+                : w.duel
+                  ? w.phase === 'end'
+                    ? l('决赛 ', 'Final ') +
+                      winner?.crowns +
+                      ' – ' +
+                      Math.max(
+                        0,
+                        ...w.people
+                          .filter((p) => p.id !== w.winner)
+                          .map((p) => p.crowns)
+                      )
+                    : l('决胜局', 'Duel')
+                  : l('生存 ', 'Left ') +
+                    (w.phase === 'end' ? 1 : alive.length) +
+                    ' / ' +
+                    w.people.length}
             </b>
             {w.round !== 4 && (
               <b>
                 {w.phase === 'run'
                   ? Math.ceil(w.timer)
                   : w.phase === 'ready'
-                    ? 90
+                    ? C.race
                     : 0}{' '}
                 {l('秒', 's')}
               </b>
             )}
           </div>
+          {w.phase === 'run' && focus && w.round < 4 && (
+            <div className="course-meter">
+              <div>
+                <span>
+                  {
+                    [
+                      [],
+                      [
+                        l('睡莲湾', 'Lily Bay'),
+                        l('横浪浮石', 'Whitecaps'),
+                        l('双线渡船', 'Twin Ferries'),
+                        l('逆浪码头', 'High Tide')
+                      ],
+                      [
+                        l('橘子坡', 'Citrus Hill'),
+                        l('风车沟壑', 'Windmill'),
+                        l('苹果摆阵', 'Apple Pass'),
+                        l('峡谷飞跃', 'High Gorge')
+                      ],
+                      [
+                        l('弹跳鼓', 'Bounce'),
+                        l('移动鼓', 'Drift'),
+                        l('横风上升', 'Crosswind'),
+                        l('彩虹冲刺', 'Rainbow Run')
+                      ]
+                    ][w.round][focus.cp]
+                  }
+                </span>
+                <span>{Math.floor(progress)}%</span>
+              </div>
+              <div className="track">
+                <i style={{ width: progress + '%' }} />
+                {[1, 2, 3].map((n) => (
+                  <em
+                    key={n}
+                    className={focus.cp >= n ? 'saved' : ''}
+                    style={{
+                      left: (respawnS(w.round, n) / lines[w.round]) * 100 + '%'
+                    }}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+          {w.duel && w.phase !== 'end' && (
+            <div className="duel-score">
+              {duelists.map((p) => (
+                <span key={p.id}>
+                  <i style={{ backgroundColor: colors[p.color] }} />
+                  <span className="duel-name">
+                    {p.id === api.id ? l('你', 'YOU') : displayName(p)}
+                  </span>
+                  <strong>{p.crowns}</strong>
+                </span>
+              ))}
+            </div>
+          )}
           {w.phase === 'ready' && (
             <div className="go">
-              {en
-                ? [
-                    '',
-                    'Land at the yellow flags, then race past the wave!',
-                    'Dodge the oranges and jump the windmill gap!',
-                    'Jump from gold drums and hold Space to glide!',
-                    'Jump both bars and avoid X petals! Scroll to zoom.'
-                  ][w.round]
-                : goals[w.round]}
+              {w.duel
+                ? l(
+                    '先赢两局夺冠！跳过扩散光环和双扫杆。',
+                    'First to two wins! Jump the pulse and both bars.'
+                  )
+                : en
+                  ? [
+                      '',
+                      'Land at the yellow flags, then race past the wave!',
+                      'Dodge the oranges and jump the windmill gap!',
+                      'Jump from gold drums and hold Space to glide!',
+                      'Jump the bars and dodge X petals. Last two duel!'
+                    ][w.round]
+                  : goals[w.round]}
               <strong>{Math.ceil(w.timer)}</strong>
             </div>
           )}
@@ -505,11 +587,25 @@ function Game() {
             (me && !me.out && !me.rank ? (
               <div className="status">
                 <Wind />
-                {me.slide
-                  ? l('滑行中', 'Sliding')
-                  : me.used
-                    ? l('冲扑已用', 'Dive used')
-                    : l('Shift　空中冲扑', 'Shift · Air dive')}
+                {w.round === 3 && crosswind(me.s)
+                  ? crosswind(me.s) > 0
+                    ? l('横风向右 · 向左修正', 'Wind → · Steer left')
+                    : l('横风向左 · 向右修正', 'Wind ← · Steer right')
+                  : w.round === 1 && me.cp === 2
+                    ? l(
+                        '预判渡船落点 · 跳过旋桨',
+                        'Lead the ferry · Jump the oar'
+                      )
+                    : w.round === 2 && me.cp >= 2
+                      ? l(
+                          '绕开苹果 · 箭头处起跳滑翔',
+                          'Dodge apples · Glide at arrows'
+                        )
+                      : me.slide
+                        ? l('滑行中', 'Sliding')
+                        : me.used
+                          ? l('冲扑已用', 'Dive used')
+                          : l('Shift　空中冲扑', 'Shift · Air dive')}
               </div>
             ) : (
               <div className="status">
@@ -668,8 +764,8 @@ function Game() {
                 </p>
                 <p>
                   {l(
-                    '第一轮别漏掉黄旗。第二轮跳过风车沟壑或乘风飞进青环。决赛跳过扫杆，红叉先掉，双线随后。',
-                    'Land at the yellow flags. Jump the windmill gap or ride the fan to the teal ring. In the final, jump the bar. Red X falls first, then orange stripes.'
+                    '每条赛道有三个存档点。过渡船要预判横移，苹果峡谷要助跑滑翔，升降鼓要顶风修正。决赛红叉先掉，双线随后。剩两人时跳过扩散光环，先赢两局夺冠。',
+                    'Hit all three checkpoints. Lead the ferries, glide over ravines and steer into the wind. X drops before stripes. The last two face expanding rings in a best-of-three duel.'
                   )}
                 </p>
                 <div className="resolution">

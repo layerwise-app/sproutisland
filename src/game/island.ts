@@ -28,6 +28,10 @@ import {
   tau,
   clamp,
   docks,
+  ferries,
+  boatX,
+  swell,
+  oarAngle,
   lilies,
   stones,
   padHeight,
@@ -528,9 +532,25 @@ export function bunting(g: G, w: number, s: number, y: number) {
 }
 export function lagoon(g: G, fine = true) {
   const staticWorld = group(g);
-  docks.forEach(([x, s, w, d], i) => dock(staticWorld, x, s, w, d, i === 1));
-  bunting(staticWorld, 7, 51, 4);
-  lighthouse(staticWorld, 0, 0, -55, 2);
+  docks.forEach(([x, s, w, d], i) =>
+    dock(staticWorld, x, s, w, d, i === 1 || i === 2)
+  );
+  bunting(staticWorld, 7, 102, 5);
+  const harbor = regatta(g, staticWorld);
+  for (let i = 0; i < 5; i++) {
+    coast(staticWorld, i % 2 ? 23 : -22, -1, -61 - i * 12, 1.46);
+    sail(staticWorld, i % 2 ? -12 : 12, -1, -53 - 10 * i, 1.1);
+  }
+  for (let i = 0; i < 12; i++)
+    cloud(
+      staticWorld,
+      Math.sin(i * 2) * 54,
+      8 + Math.cos(i * 4) * 4,
+      -131 + 10 * Math.cos(i),
+      2.94
+    );
+
+  lighthouse(staticWorld, 0, 0, -108, 2);
   for (let i = 0; i < 4; i++)
     coast(staticWorld, i % 2 ? 20 : -20, -1, -7 - i * 13, 1.95);
   sail(staticWorld, 11, -1, -26, 1.22);
@@ -631,6 +651,7 @@ export function lagoon(g: G, fine = true) {
   const ocean = sea(g, -1, false, fine);
   return (w: World) => {
     ocean(w.t);
+    harbor(w.t);
     pivot.rotation.x = Math.atan(w.tilt);
     wave.position.x = waveX(w.t);
     pads.forEach(({ a, foam }, i) => {
@@ -639,5 +660,132 @@ export function lagoon(g: G, fine = true) {
       foam.visible = t < 3.5;
       foam.position.y = 0.24 + 0.19 * Math.sin(w.t * 24);
     });
+  };
+}
+
+// Twin ferry lanes, a tidal wheel and a crest travelling against the runners.
+function regatta(g: G, port: G) {
+  const teal = '#0286a9',
+    coral = '#ff5238';
+  const boats = ferries.flatMap((s, i) =>
+    [-1, 1].map((side) => {
+      const boat = group(g, 0, 0, -s),
+        paint = side === 1 ? coral : teal,
+        half = side === 1 ? 1.66 : 2.1;
+      box(boat, paint, 0, -0.64, 0, half * 2, 1.1, 4.1, 0.48, 4);
+      box(boat, white, 0, -0.4, 0, half * 2 + 0.055, 0.24, 4.14, 0.11);
+      for (let j = 0; j < 7; j++)
+        box(
+          boat,
+          mineral(j % 2 ? '#ffc681' : '#ffd590', 'wood'),
+          0,
+          -0.096,
+          (j - 3) * 0.57,
+          half * 2 - 0.09,
+          0.192,
+          0.555,
+          0.048
+        );
+      for (const k of [-1, 1]) {
+        for (const d of [-1, 1]) {
+          const wheel = ring(
+            boat,
+            '#273c64',
+            k * (half + 0.04),
+            -0.55,
+            d * 1.21,
+            0.34,
+            0.12
+          );
+          wheel.rotation.y = Math.PI / 2;
+          wheel.rotation.x = 0;
+          cyl(boat, paint, k * (half - 0.18), 0.027, d * 1.72, 0.125, 0.19);
+          ball(
+            boat,
+            white,
+            k * (half - 0.18),
+            0.135,
+            d * 1.72,
+            0.12,
+            0.051,
+            0.12
+          );
+        }
+        for (let n = -1; n <= 1; n++)
+          box(
+            boat,
+            paint,
+            k * 0.46,
+            0.017,
+            n * 0.73,
+            1.21,
+            0.027,
+            0.27,
+            0.014
+          ).rotation.y = -k * 0.58;
+      }
+      batch(boat);
+      wake(boat, 0, -1, 0, half + 0.7, 2.71);
+      return { boat, i, side };
+    })
+  );
+  const base = group(port, 0, 0, -74);
+  cyl(base, teal, 0, -0.61, 0, 5.2, 1.1, 5.4, 72);
+  cyl(base, mineral('#ffbf6a', 'wood'), 0, -0.111, 0, 5.39, 0.222, 5.39, 72);
+  ring(base, white, 0, 0, 0, 5.25, 0.085);
+  ring(base, teal, 0, 0.008, 0, 4.73, 0.047);
+  ring(base, white, 0, 0.008, 0, 2.11, 0.046);
+  for (let j = 0; j < 40; j++) {
+    const pivot = group(base);
+    pivot.rotation.y = (tau * j) / 40;
+    box(
+      pivot,
+      j % 2 ? white : coral,
+      0,
+      0.021,
+      -4.96,
+      0.63,
+      0.041,
+      0.28,
+      0.018
+    );
+    if (j % 5 === 0) {
+      box(pivot, teal, 0, 0.013, -3.4, 0.092, 0.025, 1.82, 0.01);
+      ball(pivot, white, 0, 0.035, -2.51, 0.116, 0.04, 0.116);
+    }
+  }
+  wake(port, 0, -1, -74, 5.92);
+  const spin = group(g, 0, 0, -74);
+  cyl(spin, coral, 0, 0.4, 0, 0.5, 0.78);
+  ball(spin, gold, 0, 0.83, 0, 0.48, 0.27, 0.48);
+  for (const k of [-1, 1]) {
+    for (let j = 0; j < 10; j++)
+      cyl(
+        spin,
+        j % 2 ? coral : white,
+        0,
+        0.41,
+        k * (0.55 + j * 0.51),
+        0.262,
+        0.52
+      ).rotation.x = Math.PI / 2;
+    ball(spin, coral, 0, 0.41, k * 5.35, 0.27);
+  }
+  batch(spin);
+  const surf = group(g);
+  for (let j = -27; j <= 27; j++) {
+    const x = j * 0.29,
+      y = 0.54 + 0.1 * Math.sin(j * 1.42);
+    ball(surf, '#05b9de', x, -0.34, 0, 0.49, y + 0.36, 0.47);
+    ball(surf, white, x, y, 0.13, 0.37, 0.17, 0.28);
+    ball(surf, white, x, -0.91, 0.87 + 0.17 * Math.sin(j), 0.29, 0.18, 0.49);
+  }
+  batch(surf, false);
+  return (t: number) => {
+    boats.forEach(({ boat, i, side }) => (boat.position.x = boatX(i, t, side)));
+    spin.rotation.y = -oarAngle(t);
+    surf.position.z = -swell(t);
+    surf.position.y =
+      -1.9 * (1 - clamp(Math.min(swell(t) - 79.5, 98.9 - swell(t)), 0, 1));
   };
 }

@@ -5,6 +5,12 @@ import { orchard, bloom } from './stages.ts';
 import { T, group, blob, sprout, ring, ball } from './art.ts';
 import { sky, home, lagoon } from './island.ts';
 import {
+  pulse,
+  respawnS,
+  drumY,
+  crosswind,
+  swell,
+  swings,
   sweepDistance,
   turnSpeed,
   secondSweep,
@@ -176,7 +182,7 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
     } else {
       const step =
         mode === 2
-          ? orchard(stage, opts.quality !== 'performance')
+          ? orchard(stage, opts.quality !== 'performance', camera)
           : mode === 4
             ? bloom(stage)
             : mode === 3
@@ -241,7 +247,13 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
                 ) ??
                 w.people.find((p) => !p.out && !p.rank) ??
                 w.people[0]);
-        if (mode === 4 && watch && watch.id !== lastId && w.phase !== 'end') {
+        if (
+          mode === 4 &&
+          watch &&
+          (watch.id !== lastId ||
+            (w.phase === 'ready' && latest?.phase === 'run')) &&
+          w.phase !== 'end'
+        ) {
           angle = Math.atan2(-watch.x, -watch.s);
           pitch = 0;
         }
@@ -249,9 +261,10 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
         if (w.phase === 'run' && watch && latest) {
           if (mode === 1) {
             const near =
-              watch.s > 26 &&
-              watch.s < 49 &&
-              Math.abs(waveX(w.t) - watch.x) < 3;
+              (watch.s > 26 &&
+                watch.s < 49 &&
+                Math.abs(waveX(w.t) - watch.x) < 3) ||
+              (watch.s > 79 && Math.abs(swell(w.t) - watch.s) < 3);
             if (near && !passed) opts.sound('wave', 0.48);
             passed = near;
           } else if (mode === 2) {
@@ -265,7 +278,16 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
               Math.floor((w.t + 0.32) / 2) !== Math.floor((latest.t + 0.32) / 2)
             )
               opts.sound('dive', 0.43, 0.68);
+            if (
+              swings.some((z) => Math.abs(watch.s - z) < 5) &&
+              Math.floor(w.t * 1.5) !== Math.floor(latest.t * 1.5)
+            )
+              opts.sound('dive', 0.54, 0.78);
+          } else if (mode === 3 && crosswind(watch.s)) {
+            opts.sound('wind', 0.34);
           } else if (mode === 4) {
+            if (w.duel && pulse(w) >= 0 && pulse(latest) < 0)
+              opts.sound('bell', 0.79, 1.3);
             if (w.gust && !latest.gust) opts.sound('wind');
             if (secondSweep(w) && !secondSweep(latest)) opts.sound('alert');
             if (warning(w)[0] !== warning(latest)[0] && warning(w).length)
@@ -328,6 +350,12 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
             t: display.t,
             p: display.people.find((p) => p.id === me.id)
           });
+        if (mode === 4) {
+          // Cool the light as the duel begins and bring sunset back at the podium.
+          const moon = display.duel && display.phase !== 'end';
+          sun.color.set(moon ? '#cceaff' : '#ffcf84');
+          fill.color.set(moon ? '#e9d0ff' : '#ff89aa');
+        }
         step(display);
         for (const a of actors.values())
           a.root.visible =
@@ -351,14 +379,21 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
           if (p.respawn && mode === 1) {
             const u = 1 - p.respawn / 0.82,
               back = u * u * (3 - 2 * u);
-            goal.x += (((Math.abs(p.id) % 5) - 2) * 1.25 - p.x) * back;
-            goal.z += (p.s - (p.cp ? 25 : 1)) * back;
+            goal.x +=
+              ((p.cp === 3
+                ? p.id % 2
+                  ? 3
+                  : -3
+                : ((Math.abs(p.id) % 5) - 2) * 1.25) -
+                p.x) *
+              back;
+            goal.z += (p.s - respawnS(1, p.cp)) * back;
             goal.y = -1 + u + 2.4 * Math.sin(u * Math.PI);
           }
           const delta = pos.distanceTo(goal);
           pos.lerp(goal, delta > 4 ? 1 : 1 - Math.exp(-dt * (self ? 27 : 16)));
           const y = surface(display, pos.x, -pos.z)[1];
-          a.shadow.visible = true;
+          a.shadow.visible = y > -5 || mode === 1;
           a.shadow.position.set(pos.x, (y < -5 ? -1 : y) + 0.026, pos.z);
           a.shadow.rotation.x =
             -Math.PI / 2 +
@@ -385,8 +420,13 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
             w.gust ? w.dir * -0.54 : 0
           );
           if (server === watch && !p.rank && w.phase !== 'end') {
-            a.marker.visible = !p.respawn && p.ground >= 0;
-            a.marker.position.copy(pos).y += 0.044;
+            // When airborne show the footprint only over an actual landing
+            // surface, never a fake shadow in the gap between two drums.
+            const airborne = p.ground < 0;
+            a.marker.visible =
+              !p.respawn && (!airborne || (mode !== 4 && y > -5 && pos.y >= y));
+            a.marker.scale.setScalar(airborne ? 0.64 : 1);
+            a.marker.position.copy(pos).y = (airborne ? y : pos.y) + 0.044;
             a.marker.quaternion.copy(a.shadow.quaternion);
             a.marker.rotateX(Math.PI / 2);
           }
@@ -403,7 +443,7 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
               opts.sound('jump', 0.63, p.boost > 0 ? 1.32 : 1);
             if (p.flying && !before.flying) opts.sound('glide');
             if (p.jet && !before.jet) opts.sound('wind');
-            if ((p.cp && !before.cp) || (p.shortcut && !before.shortcut))
+            if (p.cp > before.cp || (p.shortcut && !before.shortcut))
               opts.sound('checkpoint');
             if (land && mode === 3 && launchDrum(p.ground))
               opts.sound('count', 0.75, 1.32);
@@ -457,7 +497,11 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
         const pos = actors.get(watch.id)!.root.position;
         goal.set(
           pos.x,
-          mode === 2 ? pos.y : Math.max(0.18, pos.y * 0.47),
+          mode === 2
+            ? pos.y
+            : mode === 3
+              ? Math.max(0.18, pos.y * 0.42 + 0.58 * drumY(watch.drum, w.t))
+              : Math.max(0.18, pos.y * 0.47),
           pos.z
         );
         anchor.lerp(
@@ -535,7 +579,10 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
             mode === 4 &&
             p &&
             w.phase === 'run' &&
-            sweepDistance(display, p) < turnSpeed(display) * 0.52 &&
+            (sweepDistance(display, p) < turnSpeed(display) * 0.52 ||
+              (w.duel &&
+                Math.abs(pulse(display) - Math.hypot(p.x, p.s) + 1.05) <
+                  1.16)) &&
             p.ground >= 0;
           const label = self
             ? opts.en
