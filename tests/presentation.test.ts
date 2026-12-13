@@ -1,3 +1,4 @@
+import { readMove } from '../src/game/moves.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -114,4 +115,47 @@ test('an unacknowledged jump stays in flight across snapshots', () => {
   assert.equal(project(structuredClone(w), q, 0).people[0].y, next);
   for (const move of q.slice(0, 4)) tick(w, new Map([[1, { ...move }]]));
   assert.equal(project(w, q.slice(4), 0).people[0].y, next);
+});
+
+test('a full sliding window continues through a jump without restarting from stale poses', () => {
+  const w = world();
+  w.people = [player(1, 'Alpha', 0), player(2, 'Beta', 1)];
+  nextRound(w, 4);
+  w.phase = 'run';
+  const project = prediction(1);
+  const queue = Array.from({ length: 32 }, (_, i) => ({
+    ...idle(),
+    seq: i + 1
+  }));
+  const start = project(w, queue, 0).t;
+  for (let i = 0; i < 8; i++) {
+    queue.shift();
+    queue.push({ ...idle(), seq: 33 + i, j: i === 0 });
+    const frame = project(w, queue, 0);
+    assert.ok(Math.abs(frame.t - start - (i + 1) / 30) < 1e-6);
+  }
+  assert.ok(project(w, queue, 0).people[0].y > 1);
+  assert.equal(w.t, 0);
+});
+test('a delayed movement burst keeps each jump and dive once and bounds the backlog', () => {
+  const item = {
+    seq: 36,
+    moves: Array.from({ length: 32 }, (_, i) => [
+      0,
+      1000,
+      i === 5 ? 2 : i === 9 ? 4 : 0
+    ])
+  };
+  const a = readMove(item, 4, 2)!;
+  assert.equal(a.seq, 10);
+  assert.ok(a.j && !a.d);
+  const b = readMove(item, a.seq, 1)!;
+  assert.equal(b.seq, 14);
+  assert.ok(!b.j && b.d);
+  const c = readMove(item, b.seq, 1)!;
+  assert.equal(c.seq, 33);
+  assert.ok(!c.j && !c.d);
+  assert.equal(readMove(item, 36, 1), undefined);
+  assert.equal(readMove(item, 4, 32)?.seq, 5);
+  assert.equal(readMove({ seq: 36, moves: [] }, 36, 1), undefined);
 });

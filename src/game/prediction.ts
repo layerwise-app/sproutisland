@@ -5,7 +5,7 @@ import { C, idle, tick, type Input, type World } from './sim.ts';
 export function prediction(id: number) {
   let source: World | undefined,
     state: World | undefined,
-    first = 0,
+    lastSeq = 0,
     count = 0;
   const directions = new Map<number, Input>();
   return (w: World, pending: Input[], watchingFor: number) => {
@@ -15,7 +15,13 @@ export function prediction(id: number) {
       return w;
     }
     const head = pending[0]?.seq ?? 0;
-    if (!state || source !== w || head !== first || steps < count) {
+    // The wire window slides after 32 samples. A delayed reply mustn't
+    // restart from the same server time each time an old sample falls off.
+    const tail = pending.at(-1)?.seq ?? 0;
+    const continuous = head
+      ? lastSeq >= head - 1 && lastSeq <= tail && lastSeq !== 0
+      : lastSeq === 0 && steps >= count;
+    if (!state || source !== w || !continuous) {
       state = {
         ...w,
         people: w.people.map((p) => ({ ...p })),
@@ -24,7 +30,7 @@ export function prediction(id: number) {
         dropped: w.dropped.slice()
       };
       source = w;
-      first = head;
+      lastSeq = head ? head - 1 : 0;
       count = 0;
       directions.clear();
       for (const p of w.people)
@@ -35,11 +41,13 @@ export function prediction(id: number) {
             s: p.vs / C.speed
           });
     }
+    if (head) count = lastSeq - head + 1;
     while (count < steps) {
       if (pending[count]) directions.set(id, { ...pending[count] });
       tick(state, directions, true);
       count++;
     }
+    lastSeq = tail;
     return state;
   };
 }

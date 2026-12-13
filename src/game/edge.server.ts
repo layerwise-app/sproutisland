@@ -1,3 +1,4 @@
+import { readMove } from './moves.ts';
 import { assignSeat, fillBots } from './names.ts';
 import { and, eq, lt, sql } from 'drizzle-orm';
 import { db } from '~/db';
@@ -8,7 +9,6 @@ import {
   player,
   nextRound,
   idle,
-  clamp,
   C,
   type Seat,
   type Input,
@@ -35,21 +35,6 @@ type Inbox = Record<
   string,
   { seen: number; round: number; seq: number; moves: number[][] }
 >;
-function readMove(item: Inbox[string], applied: number) {
-  const first = item.seq - item.moves.length + 1;
-  const seq = Math.max(first, applied + 1);
-  const move = item.moves[seq - first];
-  if (!move) return;
-  const [x, s, buttons] = move;
-  return {
-    x: clamp(x / 1000, -1, 1),
-    s: clamp(s / 1000, -1, 1),
-    g: !!(buttons & 1),
-    j: !!(buttons & 2),
-    d: !!(buttons & 4),
-    seq
-  };
-}
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const lifetime = 1000 * 60 * 30;
 function member(msg: Packet, id: number, others: Member[] = []): Member {
@@ -107,14 +92,17 @@ function advance(room: Room, mail: Inbox, now: number) {
       room.time = now;
       break;
     }
-    // Replay each buffered sample exactly once at server tick speed, even if
-    // one request spans a press and a release or arrives after the next one.
+    // Spend exactly one server tick, even when coalescing old directions.
     if (phase === 'run') {
       for (const m of room.members) {
         const item = mail[m.token];
         const move =
           item?.moves && item.round === room.w.round && now - item.seen < 1000
-            ? readMove(item, m.applied)
+            ? readMove(
+                item,
+                m.applied,
+                1 + Math.floor((now - room.time) / interval)
+              )
             : undefined;
         if (move) {
           m.applied = move.seq;
