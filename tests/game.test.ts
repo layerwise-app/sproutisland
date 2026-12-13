@@ -1,0 +1,250 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  world,
+  player,
+  tick,
+  idle,
+  surface,
+  move,
+  machines,
+  finish,
+  nextRound,
+  hit,
+  collide,
+  C,
+  hill,
+  dropOrder,
+  warning,
+  resolveFinal,
+  fruit
+} from '../src/game/sim.ts';
+const h = C.dt / 2;
+function scene(round = 1) {
+  const w = world(),
+    p = player(1, 'A', 0);
+  w.people = [p];
+  w.round = round;
+  w.phase = 'run';
+  w.timer = 90;
+  const run = (n = 1, keys = {}) => {
+    for (let j = 0; j < n; j++) {
+      machines(w, h);
+      move(w, p, { ...idle(), ...keys }, h);
+    }
+  };
+  return { w, p, run };
+}
+test('jump, glide, one dive, prone lock and recovery', () => {
+  const { p, run } = scene();
+  p.s = 1.5;
+  p.x = -3.5;
+  p.vs = C.speed;
+  run(1, { j: true, s: 1 });
+  run(25, { g: true, s: 1 });
+  assert(p.flying);
+  run(1, { d: true, s: 1 });
+  assert(p.used && !p.flying);
+  run(1, { d: true, x: 1, g: true });
+  assert(p.vs === C.dive && !p.flying);
+  for (let k = 0; k < 50 && p.ground < 0; k++) run();
+  assert.equal(p.slide, 0.5);
+  assert(p.s > 7.5);
+  run(29, { j: true, d: true, x: 1 });
+  assert.equal(p.vx, 0);
+  assert.equal(p.vy, 0);
+  run(3, { j: true });
+  assert(p.vy > 0);
+});
+test('impact, protected period and falling cannot refill dive', () => {
+  const { p, run } = scene();
+  p.ground = -1;
+  p.y = 2;
+  p.used = true;
+  p.dive = 0.27;
+  const b = { ...p, id: 2, x: 0.8, dive: 0 };
+  collide(p, b);
+  assert(b.stun);
+  hit(b, 22, 22, 22, 0.9);
+  assert(b.vx < 10);
+  hit(p, 0, 0, 3, 0.1);
+  run(12, { g: true, d: true, x: 1 });
+  assert.equal(p.dive, 0);
+  assert(p.used && !p.flying);
+  p.x = 30;
+  run(120);
+  assert.equal(p.ground, 0);
+  assert(!p.used && !p.stun && !p.respawn);
+  run(1, { j: true });
+  assert(p.vy > 0);
+});
+test('platform pressure, timed sink, shared boost', () => {
+  const { w, p, run } = scene();
+  Object.assign(p, { x: 4, s: 8.4, ground: 4 });
+  run(1);
+  const start = w.pads[0];
+  run(53);
+  assert.equal(start, w.pads[0]);
+  assert.equal(p.y, 0);
+  run(21);
+  assert.equal(surface(w, 4, 8.4)[0], -1);
+  run(115);
+  assert.equal(surface(w, 4, 8.4)[0], -1);
+  run(22);
+  assert.equal(surface(w, 4, 8.4)[1], 0);
+  Object.assign(p, { x: -4, s: 16, ground: 3 });
+  w.people.push({ ...p, id: 2, s: 8 });
+  run(6);
+  run(1, { j: true });
+  assert(p.boost > 0);
+});
+test('mandatory checkpoint, respawn and tiebreaks, quota cannot overflow', () => {
+  const { w, p, run } = scene();
+  p.s = 51;
+  tick(w, new Map());
+  assert.equal(p.rank, 0);
+  p.s = 24;
+  run();
+  assert.equal(p.cp, 1);
+  p.y = -3;
+  p.ground = -1;
+  p.s = 40;
+  run(60);
+  assert.equal(p.s, 25);
+  p.s = 51;
+  tick(w, new Map());
+  assert.equal(p.rank, 1);
+  w.people.push(
+    ...Array.from({ length: 15 }, (_, k) => ({
+      ...player(2 + k, '', 0),
+      cp: k === 0 ? 0 : 1,
+      best: k === 0 ? 52 : 30,
+      at: 15 - k
+    }))
+  );
+  finish(w);
+  assert.equal(w.order.length, 10);
+  assert(!w.order.includes(2));
+  assert.equal(w.order[1], 16);
+  nextRound(w, 2);
+  assert.equal(w.people.length, 10);
+  finish(w);
+  assert.equal(w.order.length, 6);
+});
+test('alternating lanes, uphill running, fan landing and failed approach', () => {
+  assert.notEqual(fruit(0.1)[0].gap, fruit(4.1)[0].gap);
+  for (const x of [9.3, 7.2]) {
+    const { p, run } = scene(2);
+    Object.assign(p, { x, s: 44, y: hill(44), vs: C.speed });
+    run(1, { j: true, g: true, s: 1 });
+    run(55, { g: true, s: 1 });
+    run(38, { s: 1 });
+    if (x === 9.3) {
+      assert(p.shortcut);
+      run(90, { s: 1 });
+      assert(p.s > 73);
+    } else {
+      assert(p.slip);
+      run(70);
+      assert(p.s < 51 && !p.slip);
+    }
+  }
+});
+test('warning chain, removal, gust pause, adjacent last pair', () => {
+  const { w } = scene(3);
+  const advance = (n: number) => {
+    for (let i = 0; i < n; i++) machines(w, h);
+  };
+  advance(120);
+  assert.deepEqual(warning(w), [0, 11]);
+  advance(90);
+  assert.deepEqual(warning(w), [11]);
+  assert.equal(surface(w, 0, 5)[0], -1);
+  advance(90);
+  assert.equal(w.dropped.length, 2);
+  while (w.dropped.length < 6) advance(1);
+  const { clock, bar } = w;
+  advance(75);
+  assert.equal(w.clock, clock);
+  assert(w.bar > bar);
+  advance(1250);
+  assert.deepEqual(w.dropped, dropOrder.slice(0, 10));
+  assert(w.tip > 0);
+});
+test('same-step elimination replays only tied players', () => {
+  const { w, p } = scene(3);
+  const b = player(2, 'B', 1),
+    c = player(3, 'C', 2);
+  w.people.push(b, c);
+  c.out = true;
+  p.y = b.y = -5;
+  p.ground = b.ground = -1;
+  tick(w, new Map());
+  assert.equal(w.redo, 1);
+  assert(!p.out && !b.out && c.out);
+  assert.equal(w.dropped.length, 10);
+  b.out = true;
+  resolveFinal(w, [p, b]);
+  assert.equal(w.winner, 1);
+});
+test('two idle humans and 14 bots complete the tournament using normal inputs', () => {
+  const w = world();
+  w.people = Array.from({ length: 16 }, (_, j) =>
+    player(j < 2 ? j + 1 : -j - 1, '', 0, j >= 2)
+  );
+  nextRound(w, 1);
+  const stages = [];
+  for (let j = 0; j < 9000 && w.phase !== 'end'; j++) {
+    const phase = w.phase;
+    tick(w, new Map());
+    if (phase === 'ready' && w.phase === 'run') stages.push(w.people.length);
+  }
+  assert.deepEqual(stages, [16, 10, 6]);
+  assert.equal(w.phase, 'end');
+  assert.equal(w.order.length, 1);
+});
+test('jump grace, released glide, and buffered landing', () => {
+  const { p, run } = scene();
+  p.x = 8.1;
+  p.vx = 7.6;
+  run(6, { x: 1 });
+  assert.equal(p.ground, -1);
+  run(1, { j: true });
+  assert(p.vy > 9);
+  p.x = 0;
+  p.y = 0.52;
+  p.vy = -6;
+  run(1, { j: true });
+  run(6);
+  assert(p.vy > 8);
+  run(25, { g: true });
+  assert(p.flying);
+  run(1);
+  assert(!p.flying);
+});
+test('horizontal wave hits low but clears jump', () => {
+  const { w, p, run } = scene();
+  p.s = 36.2;
+  p.x = 0;
+  p.ground = 8;
+  w.t = 2.78;
+  run();
+  assert(p.bumps === 1);
+  Object.assign(p, { safe: 0, stun: 0, ground: -1, y: 1.4 });
+  run();
+  assert(!p.stun);
+});
+test('normal jump and dive have distinct flat-ground ranges', () => {
+  const distances = [false, true].map((dive) => {
+    const { p, run } = scene();
+    p.s = -4;
+    p.vs = C.speed;
+    run(1, { s: 1, j: true });
+    run(22, { s: 1 });
+    run(1, { s: 1, d: dive });
+    while (p.ground < 0) run(1, { s: 1 });
+    return p.s + 4;
+  });
+  assert(distances[0] > 5.6 && distances[0] < 5.95);
+  assert(distances[1] > distances[0] + 0.9 && distances[1] < 8.6);
+});

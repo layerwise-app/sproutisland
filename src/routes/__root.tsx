@@ -34,7 +34,7 @@ export const Route = createRootRouteWithContext<{
         : []),
       ...seo({ title: site.name, description: site.description }).meta
     ],
-    links: [{ rel: 'icon', href: '/favicon.ico' }]
+    links: [{ rel: 'icon', href: '/sprout.svg' }]
   }),
   errorComponent: (props) => (
     <RootDocument>
@@ -55,7 +55,7 @@ function RootComponent() {
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   return (
-    <html lang='en' suppressHydrationWarning>
+    <html lang='zh-CN' suppressHydrationWarning>
       <head>
         <HeadContent />
       </head>

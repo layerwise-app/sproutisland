@@ -1,0 +1,459 @@
+import { orchard, bloom } from './stages.ts';
+import { T, group, blob, sprout, cyl, ball } from './art.ts';
+import { sky, home, lagoon } from './island.ts';
+import {
+  player,
+  move,
+  machines,
+  idle,
+  surface,
+  C,
+  clamp,
+  type World,
+  type Player
+} from './sim.ts';
+import type { Client } from './client.ts';
+export async function mount(canvas: HTMLCanvasElement, opts: Client) {
+  const renderer = new T.WebGPURenderer({
+    canvas,
+    antialias: true,
+    forceWebGL: new URLSearchParams(location.search).has('webgl')
+  });
+  await renderer.init();
+  canvas.dataset.backend =
+    'isWebGPUBackend' in renderer.backend ? 'WebGPU' : 'WebGL2';
+  console.info('Sprout Island', canvas.dataset.backend);
+  renderer.shadowMap.enabled = opts.quality;
+  renderer.shadowMap.type = T.PCFShadowMap;
+  const camera = new T.PerspectiveCamera(40, 1, 0.055, 210),
+    scene = new T.Scene();
+  const sun = new T.DirectionalLight('#fff2d7', 2.17);
+  sun.castShadow = true;
+  sun.shadow.mapSize.setScalar(1536);
+  sun.shadow.normalBias = 0.019;
+  sun.shadow.bias = -0.00032;
+  sun.shadow.radius = 3.6;
+  const fill = new T.DirectionalLight('#fff9d9', 1.52);
+  fill.position.set(2, 4, -5);
+  scene.add(
+    new T.HemisphereLight('#fffcff', '#ffe4ec', 1.6),
+    sun,
+    sun.target,
+    fill
+  );
+  const keys = new Set<string>(),
+    input = idle();
+  let angle = 0,
+    pitch = 0,
+    drag = false,
+    last = 0,
+    ly = 0,
+    prev = performance.now(),
+    acc = 0,
+    aspect = 0,
+    frames = 0,
+    start = prev,
+    mode = -1,
+    lastId = 0;
+  let stage = group(scene),
+    update: (t: number, dt: number, w?: World) => void = () => {};
+  const homePlayer = player(0, '', 0);
+  const shadows = sun.shadow.camera;
+  function reset(next: number) {
+    stage.traverse((a) => {
+      if (a instanceof T.InstancedMesh) a.dispose();
+      if (a instanceof T.Mesh) {
+        if (
+          a.material.transparent ||
+          (a.material.vertexColors && !a.material.map)
+        )
+          a.material.dispose();
+        if (a.geometry.getAttribute('color')) a.geometry.dispose();
+      }
+    });
+    if (scene.background instanceof T.Texture) scene.background.dispose();
+    stage.removeFromParent();
+    stage = group(scene);
+    mode = next;
+    angle = pitch = 0;
+    lastId = 0;
+    acc = 0;
+    sky(scene, mode);
+    sun.color.set(mode === 3 ? '#ffcf84' : mode === 2 ? '#ffdbab' : '#fff2d7');
+    fill.color.set(mode === 3 ? '#ff89aa' : '#fff9d9');
+    const small = aspect < 1.07;
+    const reach = mode ? 15 : 4;
+    Object.assign(shadows, {
+      left: -reach,
+      right: reach,
+      top: reach,
+      bottom: -reach,
+      near: 0.1,
+      far: 60
+    });
+    shadows.updateProjectionMatrix();
+    if (!mode) {
+      const { hero, ocean } = home(stage, aspect, opts.quality);
+      const mascot = sprout(hero, true);
+      angle = -0.19;
+      mascot.root.scale.setScalar(small ? 0.76 : 1.15);
+      camera.fov = 39;
+      camera.position.set(0, small ? 1.38 : 1.95, 5.72);
+      camera.rotation.set(small ? -0.223 : -0.174, 0, 0);
+      sun.position.set(-5, 9, 5);
+      sun.target.position.set(0, 0, 0);
+      update = (t, dt) => {
+        ocean(t);
+        homePlayer.color = opts.color;
+        mascot.animate(homePlayer, t, dt, angle + 0.09 * Math.sin(t));
+      };
+    } else {
+      const step =
+        mode === 2
+          ? orchard(stage, opts.quality)
+          : mode === 3
+            ? bloom(stage)
+            : lagoon(stage, opts.quality);
+      const actors = new Map<number, ReturnType<typeof actor>>();
+      function actor(p: Player) {
+        const model = sprout(stage),
+          shadow = blob(stage, 0, 0.01, 0, 0.744),
+          bubble = group(stage);
+        ball(
+          bubble,
+          new T.MeshStandardMaterial({
+            transparent: true,
+            opacity: 0.43,
+            color: '#80ffff'
+          }),
+          0,
+          0,
+          0,
+          1.04,
+          1.04,
+          1.04,
+          22
+        );
+        ball(bubble, '!#ffffff', 0.5, 0.57, 0.69, 0.14);
+        const marker = cyl(stage, '!#ffffff', 0, 0, 0, 0.012, 0.23, 0.153, 3);
+        marker.visible = false;
+        model.root.position.set(p.x, p.y, -p.s);
+        return { ...model, shadow, bubble, marker, prev: p };
+      }
+      camera.fov = small ? 69 : 54;
+      const anchor = new T.Vector3(),
+        goal = new T.Vector3(),
+        eye = new T.Vector3();
+      let latest: World | undefined,
+        local: Player | undefined,
+        since = 0;
+      const dust = Array.from({ length: opts.quality ? 42 : 12 }, () => ({
+        m: ball(stage, '!#fffbdc', 0, 0, 0, 0.05),
+        v: new T.Vector3(),
+        life: 0
+      }));
+      let idx = 0;
+      update = (t, dt, w) => {
+        if (!w) return;
+        const me = w.people.find((p) => p.id === opts.id);
+        const watch =
+          w.phase === 'end'
+            ? w.people.find((p) => p.id === w.winner)
+            : me && !me.out && !me.rank
+              ? me
+              : (w.people.find(
+                  (p) => p.id === opts.watch && !p.out && !p.rank
+                ) ??
+                w.people.find((p) => !p.out && !p.rank) ??
+                w.people[0]);
+        const fresh = w !== latest;
+        latest = w;
+        if (fresh) local = me && { ...me };
+        acc += dt;
+        let sent = false;
+        while (acc >= C.dt) {
+          if (w.phase === 'run' && me && !me.out && !me.rank) {
+            const f = Number(keys.has('KeyW')) - Number(keys.has('KeyS')),
+              x = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
+            input.x = x * Math.cos(angle) + f * Math.sin(angle);
+            input.s = f * Math.cos(angle) - x * Math.sin(angle);
+            input.g = keys.has('Space');
+            opts.input(input);
+            sent = true;
+          }
+          input.j = input.d = false;
+          acc -= C.dt;
+        }
+        if ((fresh || sent) && me && w.phase === 'run') {
+          local = { ...me };
+          const sim = { ...w, pads: [...w.pads] };
+          for (const event of opts.queue) {
+            const i = { ...event };
+            for (let n = 0; n < 2; n++) {
+              machines(sim, C.dt / 2);
+              move(sim, local, i, C.dt / 2);
+              i.d = i.j = false;
+            }
+          }
+        }
+        // Extrapolate the same server clock by at most one snapshot, including during packet loss.
+        since = fresh || w.phase !== 'run' ? 0 : Math.min(2 * C.dt, since + dt);
+        const display = {
+          ...w,
+          t: w.t + since,
+          bar: w.bar + (since * 2 * Math.PI) / Math.max(5, 8 - w.t * 0.103),
+          tilt: clamp(w.tilt + w.omega * since, -0.188, 0.188)
+        };
+        step(display);
+        for (const a of actors.values())
+          a.root.visible =
+            a.shadow.visible =
+            a.bubble.visible =
+            a.marker.visible =
+              false;
+        for (const server of w.people) {
+          if (server.out && w.phase !== 'score') continue;
+          const self = server === me,
+            p = self && local ? local : server;
+          if (!actors.has(p.id)) actors.set(p.id, actor(p));
+          const a = actors.get(p.id)!,
+            pos = a.root.position;
+          a.root.visible = true;
+          goal.set(p.x, p.y, -p.s);
+          if (p.respawn && mode === 1) {
+            const u = 1 - p.respawn / 0.82,
+              back = u * u * (3 - 2 * u);
+            goal.x += (((Math.abs(p.id) % 5) - 2) * 1.25 - p.x) * back;
+            goal.z += (p.s - (p.cp ? 25 : 1)) * back;
+            goal.y = -1 + u + 2.4 * Math.sin(u * Math.PI);
+          }
+          const delta = pos.distanceTo(goal);
+          pos.lerp(goal, delta > 4 ? 1 : 1 - Math.exp(-dt * (self ? 27 : 16)));
+          const y = surface(display, pos.x, -pos.z)[1];
+          a.shadow.visible = true;
+          a.shadow.position.set(pos.x, (y < -5 ? -1 : y) + 0.026, pos.z);
+          a.shadow.rotation.x =
+            -Math.PI / 2 +
+            (mode === 1 && p.ground === 3
+              ? Math.atan(display.tilt)
+              : mode === 2
+                ? 0.108
+                : 0);
+          if (mode === 3) {
+            a.shadow.visible = y > -5;
+            a.shadow.rotation.order = 'YXZ';
+            a.shadow.rotation.y = (-p.ground * Math.PI) / 6;
+            a.shadow.rotation.x =
+              -Math.PI / 2 - (p.ground === 12 || p.rank ? 0 : w.tip);
+          }
+          a.bubble.visible = !!p.respawn;
+          if (p.respawn) a.bubble.position.copy(pos).y += 0.68;
+          a.animate(
+            p,
+            t,
+            dt,
+            w.winner === p.id ? -0.12 : undefined,
+            w.winner === p.id,
+            w.gust ? w.dir * -0.54 : 0
+          );
+          if (p === watch && !p.rank && w.phase !== 'end') {
+            a.marker.visible = true;
+            a.marker.position.copy(pos).y += 1.98 + 0.042 * Math.sin(t * 5);
+            a.marker.rotation.y = 1;
+          }
+          const bump = p.bumps !== a.prev.bumps,
+            land = p.land > 0 && !a.prev.land;
+          if (
+            self &&
+            (bump ||
+              land ||
+              (p.used && !a.prev.used) ||
+              (p.vy > 0 && a.prev.vy <= 0))
+          )
+            opts.sound(bump ? 98 : land ? 220 : p.used ? 360 : 650);
+          if (
+            bump ||
+            land ||
+            (p.ground >= 0 &&
+              Math.hypot(p.vx, p.vs) > 4 &&
+              Math.random() < dt * 8)
+          ) {
+            for (let n = 0; n < (bump ? 8 : land ? 4 : 1); n++) {
+              const d = dust[idx++ % dust.length];
+              d.life = 0.35;
+              d.m.position.copy(pos);
+              d.m.position.y += 0.12;
+              d.v.set(
+                Math.random() * 3 - 1.5,
+                Math.random() * 2,
+                Math.random() * 3 - 1.5
+              );
+            }
+          }
+          a.prev = p;
+        }
+        dust.forEach((d) => {
+          d.life -= dt;
+          d.m.visible = d.life > 0;
+          if (d.m.visible) {
+            d.m.position.addScaledVector(d.v, dt);
+            d.v.y -= 4 * dt;
+            d.m.scale.setScalar(d.life * 0.32);
+          }
+        });
+        if (!watch) return;
+        const pos = actors.get(watch.id)!.root.position;
+        goal.set(
+          pos.x,
+          mode === 2 ? pos.y : Math.max(0.18, pos.y * 0.47),
+          pos.z
+        );
+        anchor.lerp(
+          goal,
+          lastId !== watch.id || goal.distanceTo(anchor) > 6
+            ? 1
+            : 1 - Math.exp(-dt * 15)
+        );
+        lastId = watch.id;
+        camera.position
+          .copy(anchor)
+          .add(
+            goal.set(
+              -Math.sin(angle) * 6.41,
+              3.55 + pitch,
+              Math.cos(angle) * 6.41
+            )
+          );
+        camera.rotation.set(-0.29 - pitch * 0.105, -angle, 0, 'YXZ');
+        if (mode === 2) {
+          camera.rotation.x += 0.085;
+          if (pos.z < -60.55 && pos.z > -67 && Math.cos(angle) > 0) {
+            // Keep the camera on the forward side of the windmill.
+            const ratio = clamp(
+              (-60.44 - pos.z) / (camera.position.z - pos.z),
+              0.33,
+              1
+            );
+            if (ratio < 1) {
+              eye.set(pos.x, pos.y + 0.88, pos.z);
+              camera.position.lerp(eye, 1 - ratio);
+            }
+          }
+          if (pos.x > 4 && pos.z < -48 && pos.z > -77) {
+            const gap = clamp(
+              (6.6 - pos.x) / Math.max(0.01, -Math.sin(angle)),
+              1.86,
+              6.41
+            );
+            if (Math.sin(angle) < -0.1 && pos.x < 6.6) {
+              eye.set(pos.x, pos.y + 0.86, pos.z);
+              camera.position.lerp(eye, 1 - gap / 6.41);
+            }
+          }
+        }
+        if (mode === 3) {
+          const r = Math.max(1.15, (1 / aspect) * 1.23);
+          camera.fov = 50;
+          camera.updateProjectionMatrix();
+          camera.position.set(
+            -Math.sin(angle) * 14 * r,
+            (12 + pitch) * r,
+            Math.cos(angle) * 14 * r
+          );
+          camera.lookAt(0, -1.15, 0);
+        }
+        if (w.phase === 'end') {
+          camera.fov = 40;
+          camera.updateProjectionMatrix();
+          camera.position.copy(pos).add(goal.set(0, 2.27, 5.55));
+          camera.lookAt(pos.x, pos.y + 0.62, pos.z);
+        }
+        sun.target.position.copy(anchor);
+        sun.position.copy(anchor).add(goal.set(-8, 14, 6));
+      };
+    }
+    camera.updateProjectionMatrix();
+  }
+  function down(e: KeyboardEvent) {
+    if (e.repeat || !mode) return;
+    keys.add(e.code);
+    if (e.code === 'Space') {
+      e.preventDefault();
+      input.j = true;
+    }
+    if (e.code.startsWith('Shift')) input.d = true;
+  }
+  function up(e: KeyboardEvent) {
+    keys.delete(e.code);
+  }
+  function blur() {
+    keys.clear();
+    Object.assign(input, idle());
+  }
+  function pointer(e: PointerEvent) {
+    drag = true;
+    last = e.clientX;
+    ly = e.clientY;
+    canvas.setPointerCapture(e.pointerId);
+  }
+  function pan(e: PointerEvent) {
+    if (drag) {
+      angle += (e.clientX - last) * (mode ? -0.005 : 0.012);
+      pitch = clamp(pitch + (e.clientY - ly) * 0.014, -1.7, 4);
+      last = e.clientX;
+      ly = e.clientY;
+    }
+  }
+  function release() {
+    drag = false;
+  }
+  canvas.addEventListener('pointerdown', pointer);
+  canvas.addEventListener('pointermove', pan);
+  canvas.addEventListener('lostpointercapture', release);
+  window.addEventListener('keydown', down);
+  window.addEventListener('keyup', up);
+  window.addEventListener('blur', blur);
+  function render(now: number) {
+    const dt = Math.min(0.1, (now - prev) / 1000);
+    prev = now;
+    if (now - start > 1500) {
+      canvas.dataset.fps = ((frames * 1000) / (now - start)).toFixed(1);
+      start = now;
+      frames = 0;
+    }
+    frames++;
+    const width = canvas.clientWidth,
+      height = canvas.clientHeight,
+      w = opts.frame?.w;
+    const next = w && w.phase !== 'lobby' ? w.round : 0;
+    if (!height || !width) return;
+    if (
+      aspect !== width / height ||
+      renderer.domElement.width !==
+        Math.floor(width * renderer.getPixelRatio()) ||
+      mode !== next ||
+      renderer.shadowMap.enabled !== opts.quality
+    ) {
+      renderer.shadowMap.enabled = opts.quality;
+      renderer.setPixelRatio(
+        Math.min(devicePixelRatio, opts.quality ? (next ? 1.35 : 1.75) : 1)
+      );
+      renderer.setSize(width, height, false);
+      aspect = camera.aspect = width / height;
+      reset(next);
+    }
+    update(now * 0.001, dt, w);
+    renderer.render(scene, camera);
+  }
+  renderer.setAnimationLoop(render);
+  return () => {
+    renderer.setAnimationLoop(null);
+    renderer.dispose();
+    window.removeEventListener('keydown', down);
+    window.removeEventListener('keyup', up);
+    window.removeEventListener('blur', blur);
+    canvas.removeEventListener('pointerdown', pointer);
+    canvas.removeEventListener('pointermove', pan);
+    canvas.removeEventListener('lostpointercapture', release);
+  };
+}

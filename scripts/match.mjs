@@ -1,0 +1,303 @@
+import { chromium } from 'playwright-core';
+import assert from 'node:assert/strict';
+const root = process.env.GAME_URL || 'http://127.0.0.1:52061/';
+const browsers = [],
+  pages = [],
+  state = [],
+  history = [new Map(), new Map()];
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(fn, ms = 16000) {
+  const end = Date.now() + ms;
+  while (!fn()) {
+    if (Date.now() > end) throw new Error('timeout ' + fn);
+    await wait(12);
+  }
+}
+const screenshot = async (name, i = 0) =>
+  pages[i].screenshot({ path: 'screenshots/' + name + '.jpg', quality: 94 });
+const open = async (i) => {
+  const b = await chromium.launch({ channel: 'chrome', headless: true });
+  browsers.push(b);
+  const p = await b.newPage({ viewport: { width: 1920, height: 1080 } });
+  pages[i] = p;
+  p.on('pageerror', (e) => console.log('pageerror', e.message));
+  p.on('console', (m) => {
+    if (m.type() === 'error') console.log('error', m.text().slice(0, 155));
+  });
+  p.on('websocket', (ws) => {
+    if (ws.url().includes('sprout-ws'))
+      ws.on('framereceived', ({ payload }) => {
+        const { w } = JSON.parse(payload);
+        if (!w) return;
+        const key = w.round + ' ' + w.phase;
+        if (i === 0 && state[i]?.phase !== w.phase)
+          console.log(key, w.people.length, w.t, w.order);
+        if (w.phase === 'run') history[i].set(w.round + '-' + w.t, w);
+        state[i] = w;
+      });
+  });
+  await p.goto(root + (i ? '?webgl' : ''));
+  await p.waitForSelector('canvas[data-fps]', { timeout: 30000 });
+  console.log(i, await p.locator('canvas').getAttribute('data-backend'));
+};
+const key = (i, k, on) => pages[i].keyboard[on ? 'down' : 'up'](k);
+const t = () => state[0]?.t || 0;
+const at = (n) => until(() => t() >= n);
+const who = (i) => state[0].people[i];
+import { road, fruit, botInput } from '../src/game/sim.ts';
+const held = [{}, {}];
+async function steer(i, dir) {
+  for (const [k, on] of Object.entries(dir))
+    if (!!held[i][k] !== !!on) {
+      held[i][k] = !!on;
+      await key(i, k, on);
+    }
+}
+async function drive(i, round) {
+  let prev,
+    step = 0;
+  while (state[i].phase === 'run' && state[i].round === round) {
+    const w = state[i],
+      p = w.people.find((a) => a.id === i + 1);
+    if (!p || p.out || p.rank) break;
+    if (prev === w) {
+      await wait(7);
+      continue;
+    }
+    prev = w;
+    let x = 0,
+      s = 1,
+      j = false;
+    if (round === 1) {
+      if (!p.cp) {
+        x = -3.6 - p.x;
+        j = (p.ground === 3 && p.s > 16.4) || (p.ground === 0 && p.s > 2.93);
+      } else {
+        if (p.ground === 1) step = 0;
+        if (p.ground >= 7) step = p.ground - 6;
+        const target = [31.6, 36.2, 40.8, 45.4, 52][step];
+        x = (step < 2 ? -0.64 : 0.4) - p.x;
+        if (p.ground === 1 && Math.abs(x) > 1.13) s = 0.04;
+        else if (p.ground === 1 && p.s < 25.58) s = 1;
+        else {
+          j = p.ground >= 0 && p.ground !== 2;
+          s = target - p.s - p.vs * 0.14;
+        }
+      }
+      x -= p.vx * 0.14;
+    } else if (round === 2) {
+      const orange = fruit(w.t).find((a) => a.s >= p.s - 0.4 && a.s < p.s + 20);
+      x = road(p.s + 2.9) + (orange?.gap ?? 0) - p.x - p.vx * 0.13;
+      j = p.s >= 56.7 && p.s < 59 && p.ground >= 0;
+    } else {
+      const act = botInput(w, p);
+      x = act.x - p.vx * 0.18;
+      s = act.s - p.vs * 0.18;
+      j = act.j;
+    }
+    await steer(i, {
+      w: s > 0.14,
+      s: s < -0.48,
+      a: x < -0.5,
+      d: x > 0.5,
+      Space: j
+    });
+  }
+  await steer(i, { w: false, a: false, s: false, d: false, Space: false });
+  const p = state[i].people.find((a) => a.id === i + 1);
+  console.log(
+    'player',
+    i + 1,
+    'round',
+    round,
+    'rank',
+    p?.rank,
+    'checkpoint',
+    p?.cp,
+    'best',
+    p?.best,
+    'time',
+    state[i].t
+  );
+}
+
+async function play() {
+  await Promise.all([open(0), open(1)]);
+  await screenshot('front');
+  const [a, b] = pages;
+  await a.getByText('创建房间').click();
+  const code = await a.locator('.room strong').innerText();
+
+  await b.goto(root + '?webgl&room=' + code);
+  await b.locator('.dialog input').first().fill('晚风');
+  await b.locator('.dialog [title=珊瑚橙]').click();
+  await b.waitForSelector('canvas[data-fps]');
+  await b.locator('.dialog button.cta').click();
+  await b.waitForSelector('.room');
+  await a.getByText('开始比赛').click();
+  await until(() => state[1]?.phase === 'run');
+  assert.equal(state[0].people.filter((p) => p.bot).length, 14);
+  await key(0, 'w', true);
+  await until(() => who(0).s > 2.88);
+  await key(0, 'Space', true);
+  await wait(200);
+  await key(0, 'Space', false);
+  await until(() => who(0).s > 9);
+  await key(1, 'w', true);
+  await until(() => who(1).s > 2.86);
+  await key(1, 'Space', true);
+  await wait(200);
+  await key(1, 'Space', false);
+  await until(() => who(0).s > 15.27);
+  await key(0, 'w', false);
+  await until(() => who(1).s > 8.14);
+  await key(1, 'w', false);
+  await until(
+    () => who(1).ground === 3 && who(0).ground === 3 && state[0].omega > 0.075
+  );
+  console.log(
+    'before jump',
+    t(),
+    state[0].tilt,
+    state[0].omega,
+    who(0).s,
+    who(1).s
+  );
+  await key(0, 'w', true);
+  await key(0, 'Space', true);
+  await wait(270);
+  await screenshot('boost');
+  await until(() => who(0).s >= 23 || who(0).respawn);
+  await key(0, 'Space', false);
+  await key(0, 'w', false);
+  await wait(430);
+  await screenshot('lagoon');
+  console.log('after jump', t(), who(0).s, who(1).s);
+  await wait(500);
+  const last = [...history[0]].filter(([k]) => history[1].has(k));
+  assert.ok(last.length > 30);
+  for (const [k, w] of last) assert.deepEqual(w, history[1].get(k));
+  console.log(
+    'identical',
+    last.length,
+    'max boost',
+    Math.max(...last.map(([, w]) => w.people[0].boost))
+  );
+  if (process.argv.includes('--short')) return;
+  assert(who(0).cp);
+  assert(last.some(([, w]) => w.people[0].boost > 0));
+  // Drive only through keyboard input. The socket listener observes authoritative snapshots.
+  await Promise.all([drive(0, 1), drive(1, 1)]);
+  const id = state[1].people[1].id;
+  if (state[0].phase === 'run') {
+    if (await b.locator('[title="下一位"]').count()) {
+      const before = await b.locator('.status').innerText();
+      await b.locator('[title="下一位"]').click();
+      await b.waitForFunction(
+        (prev) => document.querySelector('.status')?.innerText !== prev,
+        before,
+        { timeout: 2000 }
+      );
+      assert.notEqual(await b.locator('.status').innerText(), before);
+    }
+    await b.reload();
+    await b.waitForSelector('canvas[data-fps]');
+    await until(() => state[1].people.some((p) => p.id === id));
+    assert.equal(state[1].people[1].id, id);
+    assert.equal(await b.locator('.room').count(), 0);
+    console.log(
+      'reconnected',
+      state[1].t,
+      'fps',
+      await a.locator('canvas').getAttribute('data-fps')
+    );
+  }
+  await until(() => state[0].phase === 'score', 98000);
+  for (let r = 1; r <= 2; r++) {
+    await until(() => state[1].phase === 'score', 96000);
+    const n = r === 1 ? 10 : 6;
+    assert.equal(state[0].order.length, n);
+    assert.deepEqual(state[0].order, state[1].order);
+    await until(() => state[0].phase === 'run' && state[0].round === r + 1);
+    assert.equal(state[0].people.length, n);
+    const driving = Promise.all([drive(0, r + 1), drive(1, r + 1)]);
+    await wait(1500);
+    await screenshot(r === 1 ? 'orchard' : 'bloom');
+    await screenshot('fallback-' + r, 1);
+    if (await b.locator('[title="下一位"]').count()) {
+      const from = await b.locator('.status').innerText();
+      await b.locator('[title="下一位"]').click();
+      await wait(340);
+      console.log('spectate', from, await b.locator('.status').innerText());
+    }
+    await wait(890);
+    await screenshot(r === 1 ? 'oranges' : 'drop');
+    console.log(
+      'fps',
+      await a.locator('canvas').getAttribute('data-fps'),
+      await b.locator('canvas').getAttribute('data-fps')
+    );
+    await driving;
+    if (r === 1) await until(() => state[0].phase === 'score', 95000);
+  }
+  await until(() => state.every((s) => s.phase === 'end'), 120000);
+  assert.equal(state[0].winner, state[1].winner);
+  console.log('champion', state[1].winner);
+  await wait(850);
+  await screenshot('winner');
+  await a.getByText('再来一局').click();
+  await until(() => state.every((s) => s.phase === 'ready' && s.round === 1));
+  assert.equal(state[0].people.filter((p) => !p.bot).length, 2);
+  console.log('rematch', code);
+}
+async function controls() {
+  await open(0);
+  const p = pages[0];
+  await p.getByText('创建房间').click();
+  await p.getByText('开始比赛').click();
+  await until(() => state[0]?.phase === 'run');
+  await key(0, 'w', true);
+  await until(() => who(0).s > 2.88);
+  await key(0, 'Space', true);
+  await until(() => who(0).flying, 3000);
+  await key(0, 'Shift', true);
+  await wait(45);
+  await key(0, 'Shift', false);
+  await key(0, 'w', false);
+  await until(() => who(0).used, 1500);
+  assert(!who(0).flying);
+  await key(0, 'd', true);
+  await key(0, 'Shift', true);
+  await key(0, 'Shift', false);
+  await wait(57);
+  assert(who(0).vx === 0);
+  await key(0, 'Space', false);
+  await until(() => who(0).slide > 0);
+  const slide = t();
+  await p.keyboard.press('Space');
+  await at(slide + 0.36);
+  assert(who(0).slide > 0 && who(0).ground === 3 && who(0).vx === 0);
+  await at(slide + 0.57);
+  await p.keyboard.press('Space');
+  await until(() => who(0).vy > 2);
+  await key(0, 'd', false);
+  await key(0, 'a', true);
+  await until(() => who(0).respawn > 0, 5000);
+  await key(0, 'a', false);
+  await until(() => who(0).respawn === 0);
+  await p.keyboard.press('Space');
+  await until(() => who(0).vy > 0);
+  console.log(
+    'browser controls passed',
+    await p.evaluate(async () => ({
+      renderer: document.querySelector('canvas')?.dataset.backend,
+      chrome: navigator.userAgent,
+      adapter: (await navigator.gpu?.requestAdapter())?.info?.architecture
+    }))
+  );
+}
+try {
+  await (process.argv.includes('--controls') ? controls() : play());
+} finally {
+  await Promise.all(browsers.map((b) => b.close()));
+}

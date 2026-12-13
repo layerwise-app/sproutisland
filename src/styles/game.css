@@ -1,0 +1,391 @@
+.game {
+  position: fixed;
+  inset: 0;
+  isolation: isolate;
+  background: linear-gradient(#58bbff, #adfaff, #00c7ec);
+  font-family: Outfit, system-ui, sans-serif;
+  color: #104c60;
+  font-weight: 750;
+  user-select: none;
+  color-scheme: light;
+  overflow: hidden;
+}
+.game canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+  outline: none;
+}
+.game canvas:active {
+  cursor: grabbing;
+}
+.game button {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    transform 0.12s,
+    filter 0.12s;
+  gap: 7px;
+  font-weight: 850;
+}
+.game button:hover {
+  filter: brightness(1.05);
+  transform: translateY(-2px);
+}
+.game button:active {
+  transform: translateY(3px);
+}
+.game aside {
+  position: absolute;
+  top: 3.4%;
+  right: 2.6%;
+  display: flex;
+  gap: 12px;
+  z-index: 4;
+}
+.game aside button {
+  width: 46px;
+  height: 46px;
+  background: #fffefa;
+  border-radius: 50%;
+  box-shadow:
+    0 4px 0 #57a7ca,
+    0 6px 10px #00678138;
+}
+.game svg {
+  stroke-width: 2.6px;
+}
+.game .intro {
+  position: absolute;
+  top: 49%;
+  left: max(29%, 50% - 45vh);
+  width: clamp(320px, min(32vw, 47vh), 480px);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.logo {
+  font-family: 'Lilita One';
+  width: 114%;
+  margin: 0 -7% 6%;
+  transform: rotate(-4deg);
+  filter: drop-shadow(0 6px 0 #006e9440);
+}
+.logo svg {
+  width: 100%;
+  overflow: visible;
+  stroke-width: inherit;
+}
+.panel {
+  pointer-events: auto;
+  background: #fffef4;
+  border-radius: 32px;
+  padding: 6% 7% 8%;
+  box-shadow:
+    inset 0 0 0 5px white,
+    0 6px 0 #a6e3e2,
+    0 10px 0 #07678045,
+    0 16px 36px #03607c35;
+  font-size: clamp(15px, 1.9vh, 20px);
+}
+.panel label {
+  display: block;
+  margin: 0 0 2% 1%;
+}
+.nick {
+  display: flex;
+  align-items: center;
+  border: 2px solid #cbe7e7;
+  background: #ecf9fa;
+  border-radius: 17px;
+  padding: 0 4%;
+  height: clamp(44px, 6.5vh, 64px);
+  margin-bottom: 4%;
+  box-shadow: inset 0 3px 0 #cbe7e764;
+}
+.nick input {
+  width: 0;
+  flex: 1;
+  outline: none;
+  font-weight: 650;
+  color: #285366;
+  font-size: 1.06em;
+}
+.nick button {
+  color: #1a9cb2;
+}
+.swatches,
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.swatches {
+  margin: 4% 1% 8%;
+}
+.swatches button {
+  width: 12%;
+  aspect-ratio: 1;
+  border-radius: 100%;
+  box-shadow:
+    inset 0 -4px 0 #0002,
+    inset 0 4px 0 #ffffff55;
+}
+.swatches .chosen {
+  outline: 3px solid #175267;
+  outline-offset: 2px;
+}
+.actions {
+  gap: 4%;
+}
+button.cta {
+  flex: 1;
+  font-size: 1.07em;
+  background: linear-gradient(#ffe769, #ffbd14);
+  border: 2px solid #ffae00;
+  box-shadow:
+    inset 0 3px 0 #fff7,
+    0 5px 0 #e78b08,
+    0 7px 0 #e0922425;
+  height: clamp(49px, 7.1vh, 69px);
+  border-radius: 18px;
+  color: #693706;
+}
+button.blue {
+  color: white;
+  text-shadow: 0 2px #0081b980;
+  background: linear-gradient(#45d9fc, #009ee9);
+  border-color: #19b5ef;
+  box-shadow:
+    inset 0 3px 0 #fff6,
+    0 5px 0 #057abc,
+    0 7px 0 #038caa25;
+}
+.spin {
+  position: absolute;
+  top: 81%;
+  left: min(69%, 50% + 33vh);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: white;
+  text-shadow: 0 2px 3px #00536d88;
+  background: #005e7780;
+  padding: 7px 17px;
+  border-radius: 32px;
+  pointer-events: none;
+  font-size: 15px;
+}
+@media (aspect-ratio < 107/100) {
+  .game .intro {
+    inset: 0;
+    width: auto;
+    transform: none;
+  }
+  .logo {
+    width: min(63vw, 31vh);
+    margin: 1.6vh auto;
+  }
+  .panel {
+    position: absolute;
+    bottom: 4.2%;
+    width: min(90vw, 48vh);
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 2.1vh min(5vw, 3.2vh) 3vh;
+  }
+  .game aside {
+    flex-direction: column;
+    gap: 9px;
+    top: 2%;
+  }
+  .game aside button {
+    width: 38px;
+    height: 38px;
+  }
+  .game aside svg {
+    width: 21px;
+  }
+  .spin {
+    display: none;
+  }
+  .nick {
+    height: 5.3vh;
+    margin-bottom: 1vh;
+  }
+  .swatches {
+    margin: 1.5vh 1% 2.6vh;
+  }
+  button.cta {
+    height: 6vh;
+  }
+}
+.game button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.game .veil,
+.dialog,
+.result,
+.award,
+.toast,
+.hud,
+.go,
+.status {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.game .veil {
+  inset: 0;
+  transform: none;
+  background: #002b4059;
+  z-index: 6;
+}
+.game :is(.dialog, .result, .award) {
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(420px, 92vw);
+  padding: 28px 29px 34px;
+  max-height: 94%;
+  overflow: auto;
+}
+.game .award {
+  top: auto;
+  bottom: 5%;
+  transform: translateX(-50%);
+}
+.game h2 {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: 24px;
+  font-weight: 900;
+  margin-bottom: 18px;
+  text-align: center;
+}
+.game .dialog .cta {
+  width: 100%;
+}
+.game p {
+  margin: 12px 0 18px;
+  line-height: 1.55;
+  font-size: 0.95em;
+}
+.close {
+  position: absolute;
+  right: 22px;
+  top: 30px;
+}
+.room label,
+.room p,
+.seats > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.room strong {
+  font: 30px 'Lilita One';
+  letter-spacing: 2px;
+  color: #0787a5;
+}
+.seats {
+  max-height: 21vh;
+  overflow: auto;
+  margin: 12px 0;
+}
+.seats > div {
+  padding: 6px 10px;
+  background: #ecf7f6;
+  border-radius: 13px;
+  margin: 5px 0;
+  overflow-wrap: anywhere;
+}
+.seats small {
+  margin-left: auto;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.seats i {
+  width: 18px;
+  height: 18px;
+  border-radius: 6px;
+  flex: none;
+}
+.toast,
+.status,
+.hud b,
+.go {
+  color: white;
+  background: #083b58d9;
+  box-shadow: 0 3px 0 #09455d3d;
+  border-radius: 24px;
+  padding: 10px 20px;
+}
+.toast {
+  bottom: 10%;
+  z-index: 10;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.status,
+.hud {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  white-space: nowrap;
+  top: 3.4%;
+  font-size: clamp(13px, 1.35vw, 20px);
+}
+.status {
+  top: auto;
+  bottom: 4%;
+  font-size: 16px;
+}
+.go {
+  top: 18%;
+  font-size: clamp(14px, 1.65vw, 24px);
+  text-align: center;
+  width: max-content;
+  max-width: 95%;
+  pointer-events: none;
+}
+.go strong {
+  position: absolute;
+  top: 120%;
+  left: 50%;
+  transform: translateX(-50%);
+  font: 12vh 'Lilita One';
+  color: #ffdc3d;
+  -webkit-text-stroke: 4px white;
+  text-shadow: 0 7px #a06326;
+}
+@media (max-width: 720px) {
+  .hud {
+    gap: 4px;
+    left: 3%;
+    transform: none;
+  }
+  .hud b {
+    padding: 8px;
+  }
+  .status {
+    gap: 5px;
+    padding: 8px;
+    font-size: 13px;
+  }
+}
+.hud b,
+.game .room strong {
+  font-family: Fredoka, system-ui, sans-serif;
+  font-weight: 700;
+}
+.toast {
+  user-select: text;
+}
