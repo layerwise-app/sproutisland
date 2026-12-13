@@ -389,3 +389,42 @@ button.blue {
 .toast {
   user-select: text;
 }
+.game .language {
+  font:
+    600 18px Fredoka,
+    system-ui;
+}
+.game[lang='en'] {
+  font-family: Fredoka, system-ui, sans-serif;
+}
+.game[lang='en'] button.cta {
+  font-weight: 600;
+  font-size: clamp(14px, 1.75vh, 19px);
+  gap: 5px;
+  line-height: 1.1;
+}
+.game[lang='en'] button.cta svg {
+  width: 1.2em;
+}
+.game[lang='en'] .status {
+  max-width: 96%;
+  white-space: normal;
+}
+.game[lang='en'] .dialog p {
+  line-height: 1.4;
+}
+@media (max-width: 440px) {
+  .game[lang='en'] .cta svg {
+    display: none;
+  }
+  .game[lang='en'] .hud b {
+    font-size: 11px;
+    padding: 7px;
+  }
+  .game[lang='en'] .hud {
+    max-width: 82vw;
+  }
+  .game[lang='en'] .room label {
+    font-size: 15px;
+  }
+}

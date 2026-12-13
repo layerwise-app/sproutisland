@@ -22,6 +22,8 @@ export const C = {
   fruitPeriod: 4,
   roll: 8.5,
   mill: 60,
+  spindle: 5.7,
+  gap: 1.5,
   fan: 5,
   warning: 1.5,
   line: -4
@@ -134,6 +136,7 @@ export function surface(w: World, x: number, s: number): [number, number] {
     if (s < -5 || s > 109) return [-1, -50];
     if (s > 51 && s < 74 && dx > 6.64 && dx < 12.7)
       return [12, hill(s) + ramp(s)];
+    if (Math.abs(s - C.mill) < C.gap) return [-1, -50];
     if (Math.abs(dx) < 7.1 || (s >= 42 && s <= 51 && dx > 6 && dx < 11))
       return [0, hill(s)];
     return [-1, -50];
@@ -472,12 +475,16 @@ export function move(w: World, p: Player, i: Input, h: number) {
   if (w.round === 2) {
     for (const a of fruit(w.t)) {
       if (
-        Math.hypot(p.x - a.x, p.y + 0.59 - hill(a.s) - 1.22, p.s - a.s) < 1.84
+        Math.hypot(
+          p.x - a.x,
+          p.y + 0.59 - hill(a.s) - 1.22 - fruitLift(a.s),
+          p.s - a.s
+        ) < 1.84
       )
         hit(p, clamp((p.x - a.x) * 4, -6, 6), -7.5, 4.7, 0.53);
     }
     const dx = p.x - road(C.mill),
-      dy = p.y + 0.58 - hill(C.mill) - 4.58;
+      dy = p.y + 0.58 - hill(C.mill) - C.spindle;
     const delta = Math.atan2(dx, -dy) - millAngle(w.t);
     const r = Math.hypot(dx, dy);
     if (
@@ -590,8 +597,9 @@ export function botInput(w: World, p: Player) {
     );
     const cost = (v: number) => 1 - Math.cos(angle - (v * tau) / 12);
     const next = candidates.sort((a, b) => cost(a) - cost(b))[0];
-    const a = (next * tau) / 12,
-      r = 4.5 + (Math.abs(p.id) % 4) * 0.76;
+    const a = (next * tau) / 12 + 0.087 * Math.sin(w.t * 1.64 + p.id),
+      r =
+        4.5 + (Math.abs(p.id) % 4) * 0.76 + 0.56 * Math.cos(w.t * 1.82 + p.id);
     const risk = bad.includes(tile) || w.dropped.includes(tile);
     const skip = (Math.floor(w.bar / tau) + Math.abs(p.id) * 3) % 5 === 1;
     return aim(
@@ -602,29 +610,36 @@ export function botInput(w: World, p: Player) {
   }
   if (w.round === 2) {
     const skill = (Math.abs(p.id) * 13) % 17;
-    if (w.t < skill * 0.23) return i;
-    // Less experienced runners pause before entering the next rolling wave.
-    if (
-      skill >= 6 &&
-      p.ground === 0 &&
-      p.s > 8 &&
-      p.s < 87 &&
-      w.t % 4 < 0.85 + skill * 0.06
-    )
-      return i;
-    const balls = fruit(w.t).filter((v) => v.s > p.s - 1 && v.s < p.s + 23);
-    const lane = balls.length ? balls[0].gap : ((Math.abs(p.id) % 3) - 1) * 4.4;
-    const blade =
-      p.s > 56 &&
-      p.s < 59 &&
-      Math.abs(Math.sin(millAngle(w.t + 0.28) * 2)) < 0.51;
-    return aim(
-      road(p.s + 4) + lane,
-      blade ? p.s : p.s + 5,
-      p.s > 56.8 && p.s < 59 && !blade
-    );
+    const balls = fruit(w.t).filter((b) => b.s > p.s - 1.5 && b.s < p.s + 20);
+    const lane = balls[0]?.gap ?? ((Math.abs(p.id) % 3) - 1) * 3.8;
+    const x = road(p.s + 3.1) + lane;
+    if (p.s > 50 && p.s < 63) {
+      // Predict the passing blade at the crossing, and move into its free sector.
+      const eta = Math.max(0, C.mill - p.s) / C.speed;
+      const a = millAngle(w.t + eta);
+      const cost = (v: number) =>
+        Math.abs(Math.sin(2 * (Math.atan2(v, 3.55) - a))) *
+          Math.hypot(v, 3.55) -
+        Math.abs(v - p.x) * 0.29 -
+        Math.abs(v - lane) * 0.22;
+      const safe = [-4.5, -2.75, 0, 2.75, 4.5].sort(
+        (a, b) => cost(b) - cost(a)
+      )[0];
+      const go = aim(
+        p.ground < 0 ? p.x : safe,
+        p.s + 5,
+        p.s > 57.12 && p.s < 59
+      );
+      go.g = p.ground < 0 && p.s < 61.5;
+      return go;
+    }
+    const go = aim(x, p.s + 5);
+    const scale =
+      (0.65 + (0.34 * skill) / 16) / Math.max(1, Math.hypot(go.s, go.x));
+    go.x *= scale;
+    go.s *= scale;
+    return go;
   }
-  if (w.t < 0.3 + (Math.abs(p.id) % 7) * 0.45) return i;
   const bias = (((Math.abs(p.id) * 7) % 5) - 2) * 0.49;
   const right = (Math.abs(p.id) - 1) % 8 >= 5;
   if (!p.cp) {
@@ -634,17 +649,44 @@ export function botInput(w: World, p: Player) {
           [-3.6, 11],
           [-3.6, 17]
         ];
-    if (p.s < 5.2) return aim(path[0][0] + bias, 6, p.s > 3.26);
-    if (!right) return aim(-3.6 + bias, 24, p.s > 16.65);
+    if (p.s < 5.2) {
+      const go = aim(path[0][0] + bias, 7, p.s > 3.32);
+      if (p.s < 2.92) {
+        const pace = 0.24 + (0.58 * ((Math.abs(p.id) * 7) % 13)) / 12;
+        const scale = pace / Math.max(1, Math.hypot(go.s, go.x));
+        go.x *= scale;
+        go.s *= scale;
+      }
+      return go;
+    }
+    if (!right) {
+      const go = aim(-3.6 + bias * 2.2, 24, p.s > 16.65);
+      if (p.ground === 3 && p.s < 15.4)
+        go.s = 0.35 + (0.35 * (Math.abs(p.id) % 5)) / 4;
+      go.x = clamp(go.x, -0.45, 0.45);
+      return go;
+    }
     const n = lilies.findIndex(([, s]) => s > p.s + 2.32);
     const [x, s] = lilies[n] ?? [3, 24];
-    if (n >= 0 && w.t - w.pads[n] < 2.8 && p.ground >= 0) return aim(p.x, p.s);
+    if (n >= 0 && w.t - w.pads[n] < 2.78 && p.ground >= 4) {
+      const pad = lilies[p.ground - 4];
+      const go = aim(
+        pad[0] + Math.sin(w.t * 3 + p.id) * 0.88,
+        pad[1] + 0.56,
+        true
+      );
+      go.g = true;
+      return go;
+    }
     return aim(x + bias * 0.72, s, p.s > s - 5.23);
   }
-  if (p.s < 26 && p.ground === 1) {
-    const patience = (Math.abs(p.id) * 13) % 17;
-    if (w.t < 5 + patience * 1.64 || Math.abs(waveX(w.t) + 4) < 2)
-      return aim(-4 + bias * 3, 24 + bias);
+  if (p.ground === 1 && p.s < 26.25) {
+    const go = aim(-1.8 + bias, 27.8);
+    const pace = Math.abs(waveX(w.t) + 3) < 1.9 ? 0.24 : 0.39;
+    const scale = pace / Math.max(1, Math.hypot(go.x, go.s));
+    go.x *= scale;
+    go.s *= scale;
+    return go;
   }
   if (p.s < 28.75) return aim(-1.8 + bias, 30, p.s > 26.5);
   const [x, s] = stones.find(
@@ -756,6 +798,10 @@ export const road = (s: number) =>
 export const ramp = (s: number) => 3.25 * clamp((74 - s) / 11, 0, 1);
 export const fan = (t: number) => t % C.fan < 3.15;
 export const millAngle = (t: number) => (t * Math.PI) / 4;
+export function fruitLift(s: number) {
+  const u = (s - C.mill) / C.gap;
+  return Math.max(0, 1 - u * u) * 0.48;
+}
 export function fruit(t: number) {
   const distance = C.roll * C.fruitPeriod;
   const offset = 60 + C.roll - (t % C.fruitPeriod) * C.roll;

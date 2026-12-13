@@ -13,3 +13,6 @@ overrides:
 allowBuilds:
   esbuild: true
   workerd: true
+
+# The publishing host stages dependencies before running scripts. Avoid an interactive reinstall.
+verifyDepsBeforeRun: warn

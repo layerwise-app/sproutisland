@@ -7,6 +7,9 @@ import {
   machines,
   idle,
   surface,
+  fruit,
+  waveX,
+  warning,
   C,
   clamp,
   type World,
@@ -152,7 +155,9 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
         v: new T.Vector3(),
         life: 0
       }));
-      let idx = 0;
+      let idx = 0,
+        walk = 0,
+        passed = false;
       update = (t, dt, w) => {
         if (!w) return;
         const me = w.people.find((p) => p.id === opts.id);
@@ -167,6 +172,33 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
                 w.people.find((p) => !p.out && !p.rank) ??
                 w.people[0]);
         const fresh = w !== latest;
+        if (w.phase === 'run' && watch && latest) {
+          if (mode === 1) {
+            const near =
+              watch.s > 26 &&
+              watch.s < 49 &&
+              Math.abs(waveX(w.t) - watch.x) < 3;
+            if (near && !passed) opts.sound('wave', 0.48);
+            passed = near;
+          } else if (mode === 2) {
+            const near = fruit(w.t).some(
+              (a) => Math.hypot(a.x - watch.x, a.s - watch.s) < 6
+            );
+            if (near) opts.sound('roll', 0.48);
+            if (
+              watch.s > 51 &&
+              watch.s < 65 &&
+              Math.floor((w.t + 0.32) / 2) !== Math.floor((latest.t + 0.32) / 2)
+            )
+              opts.sound('dive', 0.43, 0.68);
+          } else {
+            if (w.gust && !latest.gust) opts.sound('wind');
+            if (warning(w)[0] !== warning(latest)[0] && warning(w).length)
+              opts.sound('alert', 0.86);
+            if (w.dropped.length > latest.dropped.length)
+              opts.sound('fall', 0.54, 0.78);
+          }
+        }
         latest = w;
         if (fresh) local = me && { ...me };
         acc += dt;
@@ -256,21 +288,41 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
             w.winner === p.id,
             w.gust ? w.dir * -0.54 : 0
           );
-          if (p === watch && !p.rank && w.phase !== 'end') {
+          if (server === watch && !p.rank && w.phase !== 'end') {
             a.marker.visible = true;
             a.marker.position.copy(pos).y += 1.98 + 0.042 * Math.sin(t * 5);
             a.marker.rotation.y = 1;
           }
           const bump = p.bumps !== a.prev.bumps,
             land = p.land > 0 && !a.prev.land;
-          if (
-            self &&
-            (bump ||
-              land ||
-              (p.used && !a.prev.used) ||
-              (p.vy > 0 && a.prev.vy <= 0))
-          )
-            opts.sound(bump ? 98 : land ? 220 : p.used ? 360 : 650);
+          if (server === watch && w.phase === 'run') {
+            const before = a.prev;
+            if (p.respawn && !before.respawn)
+              opts.sound(mode === 1 ? 'splash' : 'out');
+            else if (bump) opts.sound('hit', 0.63);
+            else if (land) opts.sound('land', 0.48);
+            if (p.used && !before.used) opts.sound('dive');
+            if (p.vy > 5 && before.vy <= 0)
+              opts.sound('jump', 0.63, p.boost > 0 ? 1.32 : 1);
+            if (p.flying && !before.flying) opts.sound('glide');
+            if (p.jet && !before.jet) opts.sound('wind');
+            if ((p.cp && !before.cp) || (p.shortcut && !before.shortcut))
+              opts.sound('checkpoint');
+            if (land && mode === 1 && p.ground >= 3 && p.ground <= 6)
+              opts.sound('water');
+            const speed = Math.hypot(p.vx, p.vs);
+            if (p.ground >= 0 && !p.slide && speed > 2) {
+              walk += speed * dt;
+              if (walk > 1.65) {
+                walk = 0;
+                opts.sound(
+                  mode === 1 && p.ground < 3 ? 'wood' : 'grass',
+                  0.22,
+                  1.24 + 0.19 * Math.random()
+                );
+              }
+            }
+          }
           if (
             bump ||
             land ||
@@ -376,6 +428,7 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
   }
   function down(e: KeyboardEvent) {
     if (e.repeat || !mode) return;
+    opts.audio.unlock();
     keys.add(e.code);
     if (e.code === 'Space') {
       e.preventDefault();

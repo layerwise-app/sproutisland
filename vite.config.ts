@@ -1,4 +1,3 @@
-import { attach } from './server/rooms.ts';
 import { tanstackStart } from '@tanstack/react-start/plugin/vite';
 import { defineConfig } from 'vite';
 import viteReact from '@vitejs/plugin-react';
@@ -30,13 +29,6 @@ export default defineConfig({
     tsconfigPaths: true
   },
   plugins: [
-    {
-      name: 'sprout-rooms',
-      configureServer(server) {
-        if (server.httpServer)
-          attach(server.httpServer as import('node:http').Server);
-      }
-    },
     layerwise(),
     tailwindcss(),
     cloudflare({

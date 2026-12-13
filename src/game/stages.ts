@@ -13,12 +13,14 @@ import {
   geom,
   flower
 } from './art.ts';
+import { orange } from './orange.ts';
 import { cloud, sea, rng, bunting, tree } from './island.ts';
 import {
   road,
   hill,
   ramp,
   fruit,
+  fruitLift,
   millAngle,
   fan,
   tau,
@@ -33,6 +35,66 @@ const cream = '#ffefd8',
   gold = '#ffc112',
   milk = '#fffdf0',
   aqua = '#14cfb8';
+function crossing(fixed: G) {
+  const base = hill(C.mill),
+    height = base + C.spindle;
+  const oak = '#975029',
+    edge = '#e4974c',
+    metal = '#394860';
+  // The axle runs from the hub back to the bearing on the timber gantry.
+  const z = -C.mill - 2.7;
+  box(fixed, oak, 0, height, z, 17.2, 0.98, 1.04, 0.14);
+  box(fixed, edge, 0, height + 0.51, z, 17.7, 0.2, 1.25, 0.072);
+  rod(fixed, metal, 0, height, z - 0.55, 0, height, -C.mill, 0.352);
+  rod(fixed, gold, 0, height, z + 0.42, 0, height, z + 0.83, 0.59);
+  for (const k of [-1, 1]) {
+    const x = k * 7.43;
+    box(fixed, '#db9863', x, base - 0.24, z, 1.42, 1.94, 1.72, 0.17);
+    box(fixed, cream, x, base + 0.64, z, 1.63, 0.33, 1.95);
+    box(fixed, oak, x, base + 3.04, z, 0.87, 5.83, 0.88);
+    box(fixed, edge, x, base + 3.04, z + 0.44, 0.54, 5.78, 0.08);
+    rod(fixed, oak, x, base + 3.22, z, k * 4.82, height, z, 0.31);
+    for (const h of [1, 3.35, 5.6]) {
+      box(fixed, metal, x, base + h, z, 1.04, 0.39, 1.08);
+      ball(fixed, gold, x, base + h, z + 0.56, 0.103);
+    }
+    const s = C.mill + k * (C.gap + 0.14);
+    box(fixed, '#ad5429', 0, hill(s) - 3.06, -s, 14.01, 6, 0.3);
+    box(fixed, edge, 0, hill(s) - 0.28, -s, 14, 0.55, 0.31, 0.05);
+    for (let j = -8; j <= 8; j++) {
+      box(
+        fixed,
+        j % 2 ? '#ffb311' : milk,
+        j * 0.82,
+        hill(s) + 0.024,
+        -s,
+        0.825,
+        0.063,
+        0.34,
+        0.024
+      );
+    }
+  }
+  for (const x of [-4.3, 0, 4.3]) {
+    for (const k of [-1, 1]) {
+      for (const offset of [2.33, 3.1]) {
+        const s = C.mill - offset;
+        box(
+          fixed,
+          milk,
+          x + k * 0.428,
+          hill(s) + 0.041,
+          -s,
+          1.12,
+          0.077,
+          0.24,
+          0.03
+        ).rotation.set(0.108, -k * 0.49, 0);
+      }
+    }
+  }
+}
+
 function windmill(g: G, x: number, y: number, z: number, scale: number) {
   const hub = group(g, x, y, z);
   hub.scale.setScalar(scale);
@@ -42,6 +104,8 @@ function windmill(g: G, x: number, y: number, z: number, scale: number) {
     const blade = group(hub);
     blade.rotation.z = (j * Math.PI) / 2;
     box(blade, red, 0, 2.97, 0, 1.32, 5, 0.49, 0.16);
+    for (const k of [-1, 1])
+      box(blade, '#cb3a22', k * 0.64, 3.1, 0.244, 0.11, 4.3, 0.073, 0.029);
     for (let i = 0; i < 5; i++)
       box(
         blade,
@@ -55,6 +119,15 @@ function windmill(g: G, x: number, y: number, z: number, scale: number) {
         0.11
       );
   }
+  for (let i = 0; i < 8; i++)
+    ball(
+      hub,
+      cream,
+      0.74 * Math.sin((i * tau) / 8),
+      0.74 * Math.cos((i * tau) / 8),
+      0.611,
+      0.072
+    );
   batch(hub);
   return hub;
 }
@@ -83,12 +156,12 @@ export function orchard(g: G, fine = true) {
         ...new T.Color(Math.abs(b) === 7 ? '#ffce8d' : '#ff985b').toArray()
       );
     }
-    if (i > 0)
+    if (i > 0 && Math.abs(s - 0.125 - C.mill) > C.gap)
       for (let j = 0; j < 9; j++) {
         const a = (i - 1) * 10 + j;
         idx.push(a, a + 1, a + 10, a + 1, a + 11, a + 10);
       }
-    if (i % 4 === 0) {
+    if (i % 4 === 0 && Math.abs(s - C.mill) > C.gap) {
       for (const k of [-1, 1]) {
         if (k === 1 && s > 41 && s < 75) continue;
         const m = box(
@@ -119,7 +192,22 @@ export function orchard(g: G, fine = true) {
         }
       }
       if (i % 12 === 0) {
-        ball(fixed, '#de9964', x + 1, y - 4.1, -s, 9.65, 3.95, 6.5);
+        if (Math.abs(s - C.mill) > 8)
+          ball(fixed, '#de9964', x + 1, y - 4.1, -s, 9.65, 3.95, 6.5);
+        else {
+          const bank = s < C.mill ? C.mill - 5 : C.mill + 5;
+          box(
+            fixed,
+            '#d08051',
+            0,
+            hill(bank) - 3.7,
+            -bank,
+            14,
+            6.1,
+            6.96,
+            0.37
+          );
+        }
         ball(fixed, '#78ab23', x + 18, y - 1, -s, 10, 6, 7);
         tree(fixed, x + 15.5, y + 3, -s, 1.91, true);
       }
@@ -140,7 +228,11 @@ export function orchard(g: G, fine = true) {
   );
   for (const k of [-2.31, 2.31, -6.43, 6.43]) {
     for (let s = -5; s < 109; s += 0.5) {
-      if (Math.abs(k) < 3 && s % 3 >= 1.5) continue;
+      if (
+        Math.abs(s + 0.25 - C.mill) < C.gap ||
+        (Math.abs(k) < 3 && s % 3 >= 1.5)
+      )
+        continue;
       rod(
         fixed,
         '#ffd2a2',
@@ -174,15 +266,12 @@ export function orchard(g: G, fine = true) {
   cyl(fixed, cream, road(106), hill(106) + 2.5, -107, 2.68, 5.65, 1.54);
   cyl(fixed, red, road(106), hill(106) + 6.5, -107, 2.1, 2.72, 0.07);
   const top = windmill(g, road(106), hill(106) + 4.2, -104, 0.68);
-  const hub = windmill(g, 0, hill(C.mill) + 4.58, -C.mill, 1);
+  crossing(fixed);
+  const hub = windmill(g, 0, hill(C.mill) + C.spindle, -C.mill, 1);
   const oranges = Array.from({ length: 8 }, () => {
-    const a = group(g),
+    const a = orange(g),
       shadow = blob(g, 0, 0, 0, 1.6, 1.44);
     shadow.rotation.x += 0.108;
-    ball(a, '#ff7809', 0, 0, 0, 1.32, 1.27, 1.32, 28);
-    for (const k of [-1, 1])
-      ball(a, '#5aae18', k * 0.34, 1.31, 0, 0.52, 0.17, 0.27).rotation.z =
-        k * 0.38;
     return { a, shadow };
   });
   for (let s = 51; s < 74; s++) {
@@ -246,8 +335,11 @@ export function orchard(g: G, fine = true) {
       const b = balls[j];
       a.visible = shadow.visible = !!b;
       if (b) {
-        a.position.set(b.x, hill(b.s) + 1.29, -b.s);
-        a.rotation.x = w.t * 6.27;
+        a.position.set(b.x, hill(b.s) + 1.29 + fruitLift(b.s), -b.s);
+        a.rotation.x =
+          (w.t * C.roll) / 1.305 + (b.x > road(b.s) ? 0.74 : -0.39);
+        a.rotation.z = 0.29 * Math.sin(b.s * 0.17);
+        shadow.visible = Math.abs(b.s - C.mill) > C.gap;
         shadow.position.set(b.x, hill(b.s) + 0.035, -b.s);
       }
     });

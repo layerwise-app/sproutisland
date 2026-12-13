@@ -1,4 +1,6 @@
-import { type Input, type Snapshot } from './sim.ts';
+import { idle, type Input, type Snapshot } from './sim.ts';
+import { soundBank, type Cue } from './audio.ts';
+type Reply = Snapshot & { error?: string; token?: string; id: number };
 export function client(
   onState: (s: Snapshot | null) => void,
   notify: (s: string) => void
@@ -6,43 +8,59 @@ export function client(
   let ws: WebSocket | undefined,
     again = 0,
     seq = 0,
-    audio: AudioContext | undefined;
+    generation = 0,
+    pulse = 0,
+    timeout = 0,
+    requestStart = false,
+    room = '',
+    key = '';
+  const audio = soundBank();
+  const standalone = import.meta.env.VITE_GAME_WS;
+  const http = (data: string) =>
+    fetch('/sprout-ws', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: data,
+      signal: AbortSignal.timeout(6500),
+      keepalive: true
+    }).then((r) => r.json() as Promise<Reply>);
   const api = {
     color: 0,
     quality: true,
     mute: false,
+    en: false,
     id: 0,
     watch: 0,
     frame: null as Snapshot | null,
     queue: [] as Input[],
     busy: false,
-    sound(freq = 480, len = 0.13) {
-      if (api.mute || !window.AudioContext) return;
-      audio ??= new AudioContext();
-      if (audio.state === 'suspended') void audio.resume();
-      const o = audio.createOscillator(),
-        amp = audio.createGain(),
-        t = audio.currentTime;
-      o.frequency.value = freq;
-      o.frequency.exponentialRampToValueAtTime(freq * 1.6, t + len);
-      amp.gain.value = 0.058;
-      amp.gain.exponentialRampToValueAtTime(0.0001, t + len);
-      o.connect(amp).connect(audio.destination);
-      o.start();
-      o.stop(t + len);
+    audio,
+    sound(cue: Cue = 'tap', volume = 0.6, rate = 1) {
+      if (!api.mute) audio.play(cue, volume, rate);
     },
     send(type: string) {
-      if (ws?.readyState === 1) ws.send(JSON.stringify({ type }));
+      if (standalone) {
+        if (ws?.readyState === 1) ws.send(JSON.stringify({ type }));
+        return;
+      }
+      if (type === 'start') requestStart = true;
+      if (type === 'leave' && key)
+        void http(JSON.stringify({ type, code: room, token: key })).catch(
+          () => {}
+        );
     },
     input(state: Input) {
-      if (ws?.readyState !== 1 || ws.bufferedAmount > 32000) return;
       const i = { ...state, seq: ++seq };
-      ws.send(JSON.stringify({ ...i, type: 'i' }));
+      if (standalone && ws?.readyState === 1)
+        ws.send(JSON.stringify({ ...i, type: 'i' }));
       api.queue.push(i);
-      if (api.queue.length > 10) api.queue.shift();
+      if (api.queue.length > 12) api.queue.shift();
     },
     leave(explicit = true) {
+      generation++;
       clearTimeout(again);
+      clearTimeout(pulse);
+      clearTimeout(timeout);
       if (explicit) {
         api.send('leave');
         history.replaceState(null, '', location.pathname);
@@ -50,6 +68,8 @@ export function client(
       }
       ws?.close();
       ws = undefined;
+      room = key = '';
+      requestStart = false;
       api.id = api.watch = 0;
       api.busy = false;
       api.frame = null;
@@ -57,33 +77,100 @@ export function client(
       onState(null);
     },
     join(name: string, code = '', token = '') {
-      if (api.busy || ws?.readyState === 1) return;
+      if (api.busy || ws?.readyState === 1 || (api.frame && !token)) return;
+      const gen = ++generation;
       api.busy = true;
-      const url =
-        import.meta.env.VITE_GAME_WS ||
-        (location.protocol === 'https:' ? 'wss://' : 'ws://') +
-          location.host +
-          '/sprout-ws';
-      // The Cloudflare development plugin forwards non-Vite upgrades to workerd.
-      const socket = (ws = new WebSocket(
-        url,
-        import.meta.env.DEV ? ['vite-sprout'] : []
-      ));
-      socket.onopen = () =>
-        socket.send(
-          JSON.stringify({ type: 'join', code, name, color: api.color, token })
-        );
-      socket.onmessage = (e) => {
-        if (ws !== socket) return;
-        const msg = JSON.parse(e.data);
+      const hello = { type: 'join', code, name, color: api.color, token };
+      let useHttp = false,
+        attempted = false,
+        last = 0;
+      function retry() {
+        if (gen !== generation) return;
+        clearTimeout(timeout);
+        clearTimeout(pulse);
+        if (!standalone && !useHttp) {
+          useHttp = true;
+          ws?.close();
+          ws = undefined;
+          send({ ...hello, code, token });
+          return;
+        }
+        generation++;
+        ws?.close();
+        ws = undefined;
+        api.busy = false;
+        if (!token) {
+          notify(
+            api.en
+              ? 'Room service unavailable. Try again.'
+              : '未能连接房间服务，请重试'
+          );
+          return;
+        }
+        notify(api.en ? 'Reconnecting…' : '正在重新连接…');
+        again = window.setTimeout(() => api.join(name, code, token), 850);
+      }
+      function send(packet: object) {
+        if (gen !== generation) return;
+        const data = JSON.stringify(packet);
+        last = performance.now();
+        if (useHttp) {
+          void http(data).then(receive).catch(retry);
+          return;
+        }
+        if (ws?.readyState !== 1) {
+          retry();
+          return;
+        }
+        ws.send(data);
+        if (!standalone) timeout = window.setTimeout(retry, 5500);
+      }
+      function exchange() {
+        const q = api.queue;
+        const input = q.at(-1) ?? idle();
+        const type = requestStart ? 'start' : 'pulse';
+        requestStart = false;
+        send({
+          ...input,
+          j: q.some((i) => i.j),
+          d: q.some((i) => i.d),
+          type,
+          code,
+          token
+        });
+      }
+      function receive(msg: Reply) {
+        if (gen !== generation) return;
+        clearTimeout(timeout);
         if (msg.error) {
+          const messages: Record<string, string[]> = {
+            missing: [
+              '房间不存在，请核对房间码',
+              'Room not found. Check the code.'
+            ],
+            full: ['房间已满', 'Room is full.'],
+            expired: [
+              '房间已过期，请重新加入',
+              'Session expired. Please rejoin.'
+            ],
+            busy: ['房间繁忙，请稍后再试', 'Room busy. Try again shortly.']
+          };
+          const reason = msg.error.includes('不存在')
+            ? 'missing'
+            : msg.error.includes('已满')
+              ? 'full'
+              : msg.error;
+          if (reason === 'busy' && token) {
+            retry();
+            return;
+          }
           api.leave();
-          notify(msg.error);
+          notify(messages[reason]?.[Number(api.en)] ?? msg.error);
           return;
         }
         if (msg.token) {
-          token = msg.token;
-          code = msg.code;
+          key = token = msg.token;
+          room = code = msg.code;
           api.id = msg.id;
           api.watch = 0;
           api.busy = false;
@@ -93,40 +180,79 @@ export function client(
             'sprout',
             JSON.stringify({ code, token, name, color: api.color })
           );
-          history.replaceState(
-            null,
-            '',
-            '?room=' +
-              code +
-              (new URLSearchParams(location.search).has('webgl')
-                ? '&webgl'
-                : '')
-          );
+          const url = new URL(location.href);
+          url.searchParams.set('room', code);
+          history.replaceState(null, '', url);
           notify('');
-          return;
+          if (!msg.w) return;
         }
-        const frame: Snapshot = msg,
-          me = frame.w.people.find((p) => p.id === api.id);
+        const frame: Snapshot = {
+          code: msg.code,
+          host: msg.host,
+          w: msg.w,
+          seats: msg.seats
+        };
+        const prev = api.frame?.w,
+          cur = frame.w,
+          me = cur.people.find((p) => p.id === api.id);
         api.queue =
-          me && frame.w.phase === 'run'
+          me && cur.phase === 'run'
             ? api.queue.filter((i) => i.seq > me.seq)
             : [];
-        if (api.frame?.w.phase !== frame.w.phase) {
-          if (frame.w.phase === 'run') api.sound(840, 0.32);
-          if (frame.w.phase === 'end') api.sound(1040, 0.62);
+        if (
+          cur.phase === 'ready' &&
+          Math.ceil(prev?.timer ?? 0) !== Math.ceil(cur.timer)
+        )
+          api.sound('count', 0.65, 1.1);
+        if (prev?.phase !== cur.phase) {
+          if (cur.phase === 'run') api.sound('start');
+          if (cur.phase === 'end') api.sound('win');
+          if (cur.phase === 'score' && !me?.rank) api.sound('out');
         }
+        if (
+          prev?.round === cur.round &&
+          me?.rank &&
+          !prev.people.find((p) => p.id === me.id)?.rank &&
+          cur.phase !== 'end'
+        )
+          api.sound('qualify');
         api.frame = frame;
         onState(frame);
+        if (!standalone) {
+          const delay =
+            cur.phase === 'lobby' || cur.phase === 'end'
+              ? 420
+              : cur.phase === 'run'
+                ? 66
+                : 98;
+          pulse = window.setTimeout(
+            exchange,
+            Math.max(0, delay - (performance.now() - last))
+          );
+        }
+      }
+      if (!standalone && new URLSearchParams(location.search).has('http')) {
+        retry();
+        return;
+      }
+      const url =
+        standalone ||
+        (location.protocol === 'https:' ? 'wss://' : 'ws://') +
+          location.host +
+          '/sprout-ws';
+      const socket = (ws = new WebSocket(url));
+      timeout = window.setTimeout(retry, 3400);
+      socket.onopen = () => {
+        if (ws !== socket) return;
+        clearTimeout(timeout);
+        attempted = true;
+        send(hello);
+      };
+      socket.onmessage = (e) => {
+        if (ws === socket && attempted) receive(JSON.parse(e.data));
       };
       socket.onclose = () => {
-        if (ws !== socket) return;
-        api.busy = false;
-        if (!token) {
-          notify('未能连接房间服务，请重试');
-          return;
-        }
-        notify('正在重新连接…');
-        again = window.setTimeout(() => api.join(name, code, token), 850);
+        if (ws === socket) retry();
       };
     }
   };

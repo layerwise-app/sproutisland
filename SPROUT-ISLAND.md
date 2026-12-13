@@ -11,11 +11,11 @@ pnpm install --frozen-lockfile
 pnpm dev --host 127.0.0.1 --port 52061
 ```
 
-Vite 的开发插件把独立房间模块挂到同一端口的 `/sprout-ws`，因此开发时只需要一个命令。房间状态仅驻留在 Node 内存里。修改服务端配置、重启进程都会清空房间。原工程自带的登录和邮件服务不参与游戏。
+预览和发布环境使用同源 `/sprout-ws` 路由与 D1 数据库。独立检出时需要先运行 `pnpm run db:migrate`。游戏无需登录。右上角中英切换会保存到浏览器。音效为 Web Audio 合成与 17 个本地 Kenney 采样，来源见 [CREDITS](public/sfx/CREDITS.txt)。
 
 1. 在 Chrome 中输入昵称、选颜色、创建房间。点击「邀请好友」复制链接，或读出 5 位房间码。
 2. 在另一个浏览器或隐私窗口打开链接并加入。也可在主页点「加入房间」手动填码。房主点「开始比赛」，空位由机器人补齐。
-3. 本机回环地址只能在同一台电脑访问。跨机器请使用部署后的 HTTPS 页面和公网 WSS 房间服务。房间码仅在同一个房间服务实例中有效。
+3. 本机回环地址只能在同一台电脑访问。跨机器请使用发布后的 HTTPS 页面分享链接。房间码仅在同一个房间服务实例中有效。
 4. 刷新原标签页时，浏览器使用 sessionStorage 中的临时令牌恢复席位。令牌不会放进分享链接。服务器检测到断线后保留 15 秒，随后由机器人接管。房主离开后转交给在场成员。比赛中途加入先观战，下一场参赛。
 5. 比赛结束由房主点「再来一局」。首屏问号内可查看操作、切换精细或流畅画质。开发者工具检查 canvas 的 data-backend 和 data-fps。后者为约 1.5 秒一段的渲染循环采样。加入 `?webgl` 可强制测试 WebGL 2。
 
@@ -24,13 +24,15 @@ Vite 的开发插件把独立房间模块挂到同一端口的 `/sprout-ws`，�
 - WASD 相对镜头移动。拖动鼠标转向。在首页拖动可旋转方块芽。
 - 空格起跳，下降时按住滑翔，松开收叶。空中按 Shift 冲扑一次，落地后锁定 0.5 秒。冲扑无输入时沿面朝方向。成功冲撞会使对手踉跄。
 - 睡莲跷跷板，16 进 10。左路抓住近端被压低时的借力机会，右路连续跳过会下沉的睡莲。先落在黄旗码头，再跳过四块浮石与白色浪头，穿过彩旗。
-- 橘子快跑，10 进 6。看滚橘的影子换道，过第一道彩旗存档。等风车扫过后冲刺。也可以跑到右侧风机，看到风袋抬起后在风机中段起跳，持续按空格并向右调整，越墙收叶落入青色靶心。偏离圆环会滑回去。
+- 橘子快跑，10 进 6。看滚橘的影子换道，过第一道彩旗存档。等风车扫过后沿箭头起跳越过沟壑。也可以跑到右侧风机，看到风袋抬起后在风机中段起跳，持续按空格并向右调整，越墙收叶落入青色靶心。偏离圆环会滑回去。
 - 最后一瓣，6 进 1。跳过扫杆，避开花心和白叉，双线是下一个落点警告。飘叶出现时向逆风方向移动。最后两片向外倾斜。冠军会在领奖台开花。
 - 已晋级、被淘汰或中途加入，可用底部左右箭头切换观战对象。
 
 ## 部署
 
-前端沿用项目原有的 TanStack Start / Cloudflare Vite 构建流程。房间服务可单独运行在支持长连接的 Node 主机上。生产构建不包含开发服务器的 WebSocket 监听器。使用以下配置示例替换示例域名。
+Layerwise 发布时一同部署游戏服务和 race_rooms 迁移。默认使用 WebSocket，升级失败后自动改用同源 HTTP，可用 ?http 强制验证备用路径。每个客户端定期提交输入，服务器读取收件箱并按服务器时钟推进模拟，利用房间版本号保证同一时间段只结算一次。建房时回收超过 30 分钟无活动的记录。每轮通信会产生 D1 读写，公开运营前需验证容量、配额和延迟。
+
+如果另有常驻 Node 主机，可以在构建时指定 VITE_GAME_WS，启用独立的内存房间服务。这种部署需将公网 WSS 代理到 Node 端口，并保留 Upgrade、Connection 和 Origin。
 
 ```sh
 # Node 主机
@@ -40,12 +42,10 @@ GAME_HOST=127.0.0.1 GAME_PORT=8789 GAME_ORIGIN=https://play.example.org pnpm roo
 VITE_GAME_WS=wss://rooms.example.org/sprout-ws pnpm run build
 ```
 
-用 TLS 反向代理把公网 `wss://rooms.example.org/sprout-ws` 转发到 `http://127.0.0.1:8789/sprout-ws`，保留 Upgrade、Connection 和 Origin，允许长连接。也可同域代理 `/sprout-ws` 并省略 VITE_GAME_WS。GAME_ORIGIN 是浏览器页面的完整来源，不含末尾斜杠。若容器需跨网络监听，使用 GAME_HOST=0.0.0.0 并限制外部访问。默认单个长驻实例，无跨节点状态复制。公开运营前还需部署侧限流与容量验证。
-
 ## 参数和实现
 
-- `src/game/sim.ts` 为共享规则。服务端 30 Hz 固定步长，每步两次碰撞子步，比赛中 15 Hz 快照。机器人也提交方向、起跳、滑翔和冲扑输入结构，不写位置或成绩。第一、二轮各 90 秒，达到名额立即结算。未满时按完赛次序、检查点、合法地面最远进度和到达时刻补齐。两轮间展示成绩 4 秒，再倒数 3 秒。
-- `server/rooms.ts` 校验房主、输入序号与方向值，模拟房间并广播。客户端只发送房间命令与控制状态。`src/game/client.ts` 保存未确认输入，`view.ts` 在收到快照后重演输入并平滑校正。其他玩家位置插值，机关沿服务端时间推进，最多外推一帧快照。
+- `src/game/sim.ts` 为共享规则。服务端 30 Hz 固定步长，每步两次碰撞子步，比赛中目标约 15 Hz 快照，实际受往返延迟影响。机器人也提交方向、起跳、滑翔和冲扑输入结构，不写位置或成绩。第一、二轮各 90 秒，达到名额立即结算。未满时按完赛次序、检查点、合法地面最远进度和到达时刻补齐。两轮间展示成绩 4 秒，再倒数 3 秒。
+- `src/game/edge.server.ts` 或独立模式下的 `server/rooms.ts` 校验房主、输入序号与方向值，模拟房间并广播。客户端只发送房间命令与控制状态。`src/game/client.ts` 保存未确认输入，`view.ts` 在收到快照后重演输入并平滑校正。其他玩家位置插值，机关沿服务端时间推进，最多外推一帧快照。
 - 单位约为一个身体宽度。速度 7.6，起跳 9.6，重力 25，正常平地助跑跳约 5.7，跳到顶点冲扑约 7.5，滑翔上限 1.1 秒。离地宽限 100 毫秒，输入缓存 120 毫秒。冲扑峰值 17.8。角色用简化碰撞体，装饰树、房屋、云朵和远景船只不参与判定。
 - 12 瓣按连续安全区两端依次撤除。红叉警告 1.5 秒，双线接替，轮间休息 1.75 秒。阵风预警 1 秒、吹风 1.45 秒，暂停落瓣。扫杆不暂停。最后两瓣相邻，跌破 -4 淘汰。最后多人同一个物理子步出局时，只将这些玩家送回末两瓣。
 - `src/game/art.ts`、`island.ts`、`stages.ts` 实现圆角角色、叶片骨架、接触阴影、批量实例化场景、三关机关与粒子。Three.js WebGPURenderer 优先 WebGPU，缺少该后端时回退到 WebGL 2。精细模式使用动态阴影，流畅模式降低像素比并减少海面亮点和粒子。
@@ -57,13 +57,13 @@ pnpm run check-types
 pnpm test
 pnpm run build
 # 以下需要本机 Chrome 和已运行的开发服务
-GAME_URL=http://127.0.0.1:52061/ pnpm run test:browser
+GAME_URL=http://127.0.0.1:52061/ pnpm run test:browser --release --http
 GAME_URL=http://127.0.0.1:52061/ node scripts/match.mjs --controls
 ```
 
 浏览器测试使用 Playwright Core 打开两个隔离 Chrome 进程，读取收到的快照并发送键盘事件。不会向客户端注入坐标、跳关或修改服务器时钟。测试会覆盖 screenshots 目录下同名实机截图。物理测试和联机测试使用 Node 内置测试器，联机测试会短暂监听本机随机端口。
 
-## 2026-12-13 本机实测
+## 2026-12-13 初版本机实测
 
 - macOS，Node 24.11.1，Headless Chrome 158，WebGPU 适配器报告 metal-3。两个隔离浏览器进程，1920 × 1080，一个 WebGPU、一个强制 WebGL 2，房间 DDPUV，2 个键盘控制席位、14 个机器人。测试脚本自动发送按键，无真人手工参与。
 - 近端玩家给远端玩家提供约 1.50 单位/秒的向上速度加成。借力跳后远端玩家落在黄旗平台。开始阶段对比 67 份时间戳相同的快照，包括位置和检查点，全部相同。第一轮 25.27 秒，两位玩家分列第 3、第 1。刷新恢复席位并验证观战切换。第二轮 19.30 秒，分别第 2、第 3。两端的晋级顺序一致。第三轮 39.18 秒，双方都显示「小芽 16（机器人）」获胜。在同房间重新倒计时并确认两个玩家席位仍在。
@@ -74,4 +74,4 @@ GAME_URL=http://127.0.0.1:52061/ node scripts/match.mjs --controls
 
 ### 浏览器实机截图
 
-[方块芽正面](screenshots/front.jpg) · [奔跑背面](screenshots/back.jpg) · [睡莲借力](screenshots/boost.jpg) · [黄旗与横浪](screenshots/lagoon.jpg) · [风车果园](screenshots/orchard.jpg) · [巨橘](screenshots/oranges.jpg) · [花盘](screenshots/bloom.jpg) · [落瓣预警](screenshots/drop.jpg) · [冠军开花](screenshots/winner.jpg)
+[方块芽正面](screenshots/front.jpg) · [奔跑背面](screenshots/back.jpg) · [睡莲借力](screenshots/boost.jpg) · [黄旗与横浪](screenshots/lagoon.jpg) · [风车果园](screenshots/orchard.jpg) · [巨橘](screenshots/oranges.jpg) · [风车](screenshots/windmill.jpg) · [沟壑](screenshots/crossing.jpg) · [花盘](screenshots/bloom.jpg) · [落瓣预警](screenshots/drop.jpg) · [冠军开花](screenshots/winner.jpg)

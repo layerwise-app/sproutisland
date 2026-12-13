@@ -85,3 +85,13 @@ export const verification = sqliteTable('verification', {
 //     .notNull()
 //     .$defaultFn(() => new Date()),
 // });
+
+// A versioned simulation plus a separate inbox so concurrent inputs never
+// overwrite another player's movement or invalidate a running physics step.
+export const raceRooms = sqliteTable('race_rooms', {
+  code: text('code').primaryKey(),
+  version: integer('version').notNull(),
+  payload: text('payload').notNull(),
+  inbox: text('inbox').notNull().default('{}'),
+  updated: integer('updated').notNull()
+});

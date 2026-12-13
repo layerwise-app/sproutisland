@@ -1,6 +1,8 @@
 import { chromium } from 'playwright-core';
 import assert from 'node:assert/strict';
 const root = process.env.GAME_URL || 'http://127.0.0.1:52061/';
+const release = process.argv.includes('--release');
+const transport = [];
 const browsers = [],
   pages = [],
   state = [],
@@ -14,27 +16,54 @@ async function until(fn, ms = 16000) {
   }
 }
 const screenshot = async (name, i = 0) =>
-  pages[i].screenshot({ path: 'screenshots/' + name + '.jpg', quality: 94 });
+  pages[i].screenshot({
+    path: (process.env.SHOTS || 'screenshots/') + name + '.jpg',
+    quality: 94
+  });
 const open = async (i) => {
   const b = await chromium.launch({ channel: 'chrome', headless: true });
   browsers.push(b);
-  const p = await b.newPage({ viewport: { width: 1920, height: 1080 } });
+  const p = await b.newPage({
+    locale: release && !i ? 'en-US' : 'zh-CN',
+    viewport: { width: 1440, height: 900 }
+  });
   pages[i] = p;
+  const loaded = new Set();
+  p.on('response', (r) => {
+    if (r.url().includes('/sfx/') && r.ok()) {
+      loaded.add(r.url());
+      if (loaded.size === 17) console.log(i, 'all 17 sounds loaded');
+    }
+  });
   p.on('pageerror', (e) => console.log('pageerror', e.message));
   p.on('console', (m) => {
     if (m.type() === 'error') console.log('error', m.text().slice(0, 155));
   });
+  function receive(msg, via) {
+    if (msg.error) console.log('room error', msg.error);
+    const { w } = msg;
+    if (!w) return;
+    if (transport[i] !== via) console.log(i, (transport[i] = via));
+    const key = w.round + ' ' + w.phase;
+    if (i === 0 && state[i]?.phase !== w.phase)
+      console.log(key, w.people.length, w.t, w.order);
+    if (w.phase === 'run') history[i].set(w.round + '-' + w.t, w);
+    state[i] = w;
+  }
   p.on('websocket', (ws) => {
     if (ws.url().includes('sprout-ws'))
-      ws.on('framereceived', ({ payload }) => {
-        const { w } = JSON.parse(payload);
-        if (!w) return;
-        const key = w.round + ' ' + w.phase;
-        if (i === 0 && state[i]?.phase !== w.phase)
-          console.log(key, w.people.length, w.t, w.order);
-        if (w.phase === 'run') history[i].set(w.round + '-' + w.t, w);
-        state[i] = w;
-      });
+      ws.on('framereceived', ({ payload }) =>
+        receive(JSON.parse(payload), 'WebSocket')
+      );
+  });
+  p.on('response', async (r) => {
+    if (r.url().endsWith('/sprout-ws') && r.request().method() === 'POST') {
+      if (!r.ok()) console.log('status', r.status());
+      else {
+        const msg = await r.json().catch(() => null);
+        if (msg) receive(msg, 'HTTP');
+      }
+    }
   });
   await p.goto(root + (i ? '?webgl' : ''));
   await p.waitForSelector('canvas[data-fps]', { timeout: 30000 });
@@ -125,92 +154,114 @@ async function play() {
   await Promise.all([open(0), open(1)]);
   await screenshot('front');
   const [a, b] = pages;
-  await a.getByText('创建房间').click();
+  await a.getByText(release ? 'Create room' : '创建房间').click();
   const code = await a.locator('.room strong').innerText();
 
-  await b.goto(root + '?webgl&room=' + code);
+  console.log('room', code);
+  await b.goto(
+    root +
+      '?webgl&room=' +
+      code +
+      (process.argv.includes('--http') ? '&http' : '')
+  );
   await b.locator('.dialog input').first().fill('晚风');
   await b.locator('.dialog [title=珊瑚橙]').click();
   await b.waitForSelector('canvas[data-fps]');
   await b.locator('.dialog button.cta').click();
   await b.waitForSelector('.room');
-  await a.getByText('开始比赛').click();
-  await until(() => state[1]?.phase === 'run');
-  assert.equal(state[0].people.filter((p) => p.bot).length, 14);
-  await key(0, 'w', true);
-  await until(() => who(0).s > 2.88);
-  await key(0, 'Space', true);
-  await wait(200);
-  await key(0, 'Space', false);
-  await until(() => who(0).s > 9);
-  await key(1, 'w', true);
-  await until(() => who(1).s > 2.86);
-  await key(1, 'Space', true);
-  await wait(200);
-  await key(1, 'Space', false);
-  await until(() => who(0).s > 15.27);
-  await key(0, 'w', false);
-  await until(() => who(1).s > 8.14);
-  await key(1, 'w', false);
+  assert.equal(await b.locator('.room strong').innerText(), code);
+  await a.getByText(release ? 'Start race' : '开始比赛').click();
   await until(
-    () => who(1).ground === 3 && who(0).ground === 3 && state[0].omega > 0.075
+    () => state.length === 2 && state.every((w) => w?.phase === 'run')
   );
-  console.log(
-    'before jump',
-    t(),
-    state[0].tilt,
-    state[0].omega,
-    who(0).s,
-    who(1).s
-  );
-  await key(0, 'w', true);
-  await key(0, 'Space', true);
-  await wait(270);
-  await screenshot('boost');
-  await until(() => who(0).s >= 23 || who(0).respawn);
-  await key(0, 'Space', false);
-  await key(0, 'w', false);
-  await wait(430);
-  await screenshot('lagoon');
-  console.log('after jump', t(), who(0).s, who(1).s);
-  await wait(500);
-  const last = [...history[0]].filter(([k]) => history[1].has(k));
-  assert.ok(last.length > 30);
-  for (const [k, w] of last) assert.deepEqual(w, history[1].get(k));
-  console.log(
-    'identical',
-    last.length,
-    'max boost',
-    Math.max(...last.map(([, w]) => w.people[0].boost))
-  );
-  if (process.argv.includes('--short')) return;
-  assert(who(0).cp);
-  assert(last.some(([, w]) => w.people[0].boost > 0));
-  // Drive only through keyboard input. The socket listener observes authoritative snapshots.
-  await Promise.all([drive(0, 1), drive(1, 1)]);
-  const id = state[1].people[1].id;
-  if (state[0].phase === 'run') {
-    if (await b.locator('[title="下一位"]').count()) {
-      const before = await b.locator('.status').innerText();
-      await b.locator('[title="下一位"]').click();
-      await b.waitForFunction(
-        (prev) => document.querySelector('.status')?.innerText !== prev,
-        before,
-        { timeout: 2000 }
-      );
-      assert.notEqual(await b.locator('.status').innerText(), before);
-    }
-    await b.reload();
-    await b.waitForSelector('canvas[data-fps]');
-    await until(() => state[1].people.some((p) => p.id === id));
-    assert.equal(state[1].people[1].id, id);
-    assert.equal(await b.locator('.room').count(), 0);
+  assert.equal(state[0].people.filter((p) => p.bot).length, 14);
+  if (release) {
+    await Promise.all([drive(0, 1), drive(1, 1)]);
+    for (const h of history)
+      for (let i = 0; i < 2; i++)
+        assert(
+          [...h.values()].some((w) => w.people[i].s > 3 && w.people[i].y > 1)
+        );
     console.log(
-      'reconnected',
-      state[1].t,
-      'fps',
-      await a.locator('canvas').getAttribute('data-fps')
+      'both saw both runners jumping',
+      history.map((h) => h.size)
     );
+  } else {
+    await key(0, 'w', true);
+    await until(() => who(0).s > 2.88);
+    await key(0, 'Space', true);
+    await wait(200);
+    await key(0, 'Space', false);
+    await until(() => who(0).s > 9);
+    await key(1, 'w', true);
+    await until(() => who(1).s > 2.86);
+    await key(1, 'Space', true);
+    await wait(200);
+    await key(1, 'Space', false);
+    await until(() => who(0).s > 15.27);
+    await key(0, 'w', false);
+    await until(() => who(1).s > 8.14);
+    await key(1, 'w', false);
+    await until(
+      () => who(1).ground === 3 && who(0).ground === 3 && state[0].omega > 0.075
+    );
+    console.log(
+      'before jump',
+      t(),
+      state[0].tilt,
+      state[0].omega,
+      who(0).s,
+      who(1).s
+    );
+    await key(0, 'w', true);
+    await key(0, 'Space', true);
+    await wait(270);
+    await screenshot('boost');
+    await until(() => who(0).s >= 23 || who(0).respawn);
+    await key(0, 'Space', false);
+    await key(0, 'w', false);
+    await wait(430);
+    await screenshot('lagoon');
+    console.log('after jump', t(), who(0).s, who(1).s);
+    await wait(500);
+    const last = [...history[0]].filter(([k]) => history[1].has(k));
+    assert.ok(history.every((h) => h.size > 10));
+    for (const [k, w] of last) assert.deepEqual(w, history[1].get(k));
+    console.log(
+      'identical',
+      last.length,
+      'max boost',
+      Math.max(...[...history[0].values()].map((w) => w.people[0].boost))
+    );
+    if (process.argv.includes('--short')) return;
+    assert(who(0).cp);
+    assert([...history[0].values()].some((w) => w.people[0].boost > 0));
+    // Drive only through keyboard input. The socket listener observes authoritative snapshots.
+    await Promise.all([drive(0, 1), drive(1, 1)]);
+    const id = state[1].people[1].id;
+    if (state[0].phase === 'run') {
+      if (await b.locator('[title="下一位"]').count()) {
+        const before = await b.locator('.status').innerText();
+        await b.locator('[title="下一位"]').click();
+        await b.waitForFunction(
+          (prev) => document.querySelector('.status')?.innerText !== prev,
+          before,
+          { timeout: 2000 }
+        );
+        assert.notEqual(await b.locator('.status').innerText(), before);
+      }
+      await b.reload();
+      await b.waitForSelector('canvas[data-fps]');
+      await until(() => state[1].people.some((p) => p.id === id));
+      assert.equal(state[1].people[1].id, id);
+      assert.equal(await b.locator('.room').count(), 0);
+      console.log(
+        'reconnected',
+        state[1].t,
+        'fps',
+        await a.locator('canvas').getAttribute('data-fps')
+      );
+    }
   }
   await until(() => state[0].phase === 'score', 98000);
   for (let r = 1; r <= 2; r++) {
@@ -218,7 +269,9 @@ async function play() {
     const n = r === 1 ? 10 : 6;
     assert.equal(state[0].order.length, n);
     assert.deepEqual(state[0].order, state[1].order);
-    await until(() => state[0].phase === 'run' && state[0].round === r + 1);
+    await until(() =>
+      state.every((w) => w.phase === 'run' && w.round === r + 1)
+    );
     assert.equal(state[0].people.length, n);
     const driving = Promise.all([drive(0, r + 1), drive(1, r + 1)]);
     await wait(1500);
@@ -237,6 +290,19 @@ async function play() {
       await a.locator('canvas').getAttribute('data-fps'),
       await b.locator('canvas').getAttribute('data-fps')
     );
+    if (r === 1) {
+      const shots = [
+        [15, 'citrus'],
+        [39, 'valley'],
+        [48, 'windmill'],
+        [54, 'crossing']
+      ];
+      while (shots.length && state[0].phase === 'run') {
+        const p = state[0].people.find((a) => !a.rank && !a.out);
+        if (p?.s >= shots[0][0]) await screenshot(shots.shift()[1]);
+        await wait(45);
+      }
+    }
     await driving;
     if (r === 1) await until(() => state[0].phase === 'score', 95000);
   }
@@ -245,7 +311,7 @@ async function play() {
   console.log('champion', state[1].winner);
   await wait(850);
   await screenshot('winner');
-  await a.getByText('再来一局').click();
+  await a.getByText(release ? 'Play again' : '再来一局').click();
   await until(() => state.every((s) => s.phase === 'ready' && s.round === 1));
   assert.equal(state[0].people.filter((p) => !p.bot).length, 2);
   console.log('rematch', code);

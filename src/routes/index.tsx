@@ -113,10 +113,10 @@ const titles = ['', '睡莲跷跷板', '橘子快跑', '最后一瓣'];
 const goals = [
   '',
   '踩过黄旗码头，躲开横浪，冲向灯塔！',
-  '躲开滚橘与风车，跑到山顶！',
+  '躲开滚橘，跳过风车下的沟壑，跑到山顶！',
   '跳过扫杆，离开红叉花瓣，留到最后！'
 ];
-const names = [
+const zhNames = [
   '青柠小芽',
   '珊瑚橘',
   '奶油布丁',
@@ -127,7 +127,24 @@ const names = [
   '橘子船长',
   '海风泡泡'
 ];
+const enNames = [
+  'Lime Sprout',
+  'Clementine',
+  'Pudding',
+  'Mint Soda',
+  'Sea Salt',
+  'Grape Jelly',
+  'Coconut',
+  'Captain O',
+  'Bubbles'
+];
 function Game() {
+  const [en, english] = useState(false);
+  const names = en ? enNames : zhNames;
+  const l = (zh: string, english: string) => (en ? english : zh);
+  const displayName = (p?: { id: number; name: string }) =>
+    p && p.id < 0 ? l('小芽 ', 'Sprout ') + Math.abs(p.id) : p?.name;
+
   const ref = useRef<HTMLCanvasElement>(null);
   const [f, state] = useState<Snapshot | null>(null),
     [note, notify] = useState(''),
@@ -139,11 +156,23 @@ function Game() {
     [mute, toggle] = useState(false),
     [quality, setQuality] = useState(true);
   const [api] = useState(() => client(state, notify));
+  function switchLang(value: boolean) {
+    const i = names.indexOf(name);
+    if (i >= 0 && !f) edit((value ? enNames : zhNames)[i]);
+    api.en = value;
+    english(value);
+    document.documentElement.lang = value ? 'en' : 'zh-CN';
+    localStorage.setItem('sprout.language', value ? 'en' : 'zh');
+  }
   function select(i: number) {
     api.color = i;
     pick(i);
   }
   useEffect(() => {
+    const selected = localStorage.getItem('sprout.language');
+    switchLang(
+      selected ? selected === 'en' : navigator.language.startsWith('en')
+    );
     const q = new URLSearchParams(location.search).get('room');
     const saved = JSON.parse(sessionStorage.getItem('sprout') || 'null');
     if (q && saved?.code === q) {
@@ -165,11 +194,16 @@ function Game() {
       })
       .catch((e) => {
         console.error(e);
-        fail('3D 初始化失败，请开启硬件加速后重试');
+        fail(
+          api.en
+            ? 'Enable hardware acceleration and reload to play.'
+            : '3D 初始化失败，请开启硬件加速后重试'
+        );
       });
     return () => {
       active = false;
       stop?.();
+      api.audio.dispose();
       api.leave(false);
     };
   }, [api]);
@@ -201,7 +235,7 @@ function Game() {
     }
     navigator.clipboard
       .writeText(invite)
-      .then(() => notify('邀请链接已复制'))
+      .then(() => notify(l('邀请链接已复制', 'Invite link copied')))
       .catch(() => notify(invite));
   }
   function join(c = '') {
@@ -212,7 +246,11 @@ function Game() {
       {colors.map((c, i) => (
         <button
           key={i}
-          title={['青柠绿', '珊瑚橙', '奶黄', '薄荷', '天蓝', '淡紫'][i]}
+          title={
+            (en
+              ? ['Lime', 'Coral', 'Butter yellow', 'Mint', 'Sky blue', 'Lilac']
+              : ['青柠绿', '珊瑚橙', '奶黄', '薄荷', '天蓝', '淡紫'])[i]
+          }
           className={color === i ? 'chosen' : ''}
           style={{ backgroundColor: c }}
           onClick={() => select(i)}
@@ -230,16 +268,33 @@ function Game() {
   return (
     <main
       className="game"
+      lang={en ? 'en' : 'zh-CN'}
       onClick={(e) => {
-        if ((e.target as HTMLElement).closest('button')) api.sound();
+        if ((e.target as HTMLElement).closest('button')) {
+          api.audio.unlock();
+          api.sound();
+        }
       }}
     >
-      <canvas ref={ref} aria-label="萌芽岛 3D 场景" />
+      <canvas
+        ref={ref}
+        aria-label={l('萌芽岛 3D 场景', 'Sprout Island 3D scene')}
+      />
       <aside>
+        {home && (
+          <button
+            className="language"
+            title={l('Switch to English', '切换至中文')}
+            onClick={() => switchLang(!en)}
+          >
+            {l('EN', '中')}
+          </button>
+        )}
         <button
-          title={mute ? '开启声音' : '静音'}
+          title={mute ? l('开启声音', 'Unmute') : l('静音', 'Mute')}
           onClick={() => {
             api.mute = !mute;
+            api.audio.mute(api.mute);
             toggle(!mute);
           }}
         >
@@ -247,16 +302,26 @@ function Game() {
         </button>
         {home && (
           <>
-            <button title="玩法说明" onClick={() => show('help')}>
+            <button
+              title={l('玩法说明', 'How to play')}
+              onClick={() => show('help')}
+            >
               <CircleHelp />
             </button>
             <button
-              title="全屏"
+              title={l('全屏', 'Fullscreen')}
               onClick={() => {
                 (document.fullscreenElement
                   ? document.exitFullscreen()
                   : document.documentElement.requestFullscreen()
-                ).catch(() => notify('请在独立浏览器窗口中全屏'));
+                ).catch(() =>
+                  notify(
+                    l(
+                      '请在独立浏览器窗口中全屏',
+                      'Open the game in a separate window for fullscreen.'
+                    )
+                  )
+                );
               }}
             >
               <Maximize />
@@ -270,17 +335,17 @@ function Game() {
             <Logo />
             {!f ? (
               <section className="panel">
-                <label htmlFor="nickname">你的昵称</label>
+                <label htmlFor="nickname">{l('你的昵称', 'Nickname')}</label>
                 <div className="nick">
                   <input
                     id="nickname"
                     maxLength={12}
                     value={name}
                     onChange={(e) => edit(e.target.value)}
-                    placeholder="输入昵称"
+                    placeholder={l('输入昵称', 'Enter name')}
                   />
                   <button
-                    title="随机昵称"
+                    title={l('随机昵称', 'Random nickname')}
                     onClick={() =>
                       edit(
                         names[
@@ -295,24 +360,27 @@ function Game() {
                     <Dices />
                   </button>
                 </div>
-                <label>选择颜色</label>
+                <label>{l('选择颜色', 'Choose a color')}</label>
                 {swatches}
                 <div className="actions">
                   <button className="cta" onClick={() => join()}>
                     <Plus />
-                    创建房间
+                    {l('创建房间', 'Create room')}
                   </button>
                   <button className="cta blue" onClick={() => show('join')}>
                     <UsersRound />
-                    加入房间
+                    {l('加入房间', 'Join room')}
                   </button>
                 </div>
               </section>
             ) : (
               <section className="panel room">
                 <label>
-                  房间码 <strong>{f.code}</strong>
-                  <button title="复制邀请链接" onClick={share}>
+                  {l('房间码', 'Room code')} <strong>{f.code}</strong>
+                  <button
+                    title={l('复制邀请链接', 'Copy invite link')}
+                    onClick={share}
+                  >
                     <Copy size={19} />
                   </button>
                 </label>
@@ -321,29 +389,36 @@ function Game() {
                     <div key={m.id}>
                       <i style={{ backgroundColor: colors[m.color] }} />
                       {m.name}
-                      {m.id === api.id ? '（你）' : ''}
+                      {m.id === api.id ? l('（你）', ' (you)') : ''}
                       <small>
-                        {!m.online ? '重连中' : m.id === f.host ? '房主' : ''}
+                        {!m.online
+                          ? l('重连中', 'Reconnecting')
+                          : m.id === f.host
+                            ? l('房主', 'Host')
+                            : ''}
                       </small>
                     </div>
                   ))}
                 </div>
                 <p>
-                  <Bot /> {16 - f.seats.length} 个空位将由机器人补齐
+                  <Bot /> {16 - f.seats.length}{' '}
+                  {l('个空位将由机器人补齐', 'spots will be filled by bots')}
                 </p>
                 <div className="actions">
-                  <button title="离开房间" onClick={leave}>
+                  <button title={l('离开房间', 'Leave room')} onClick={leave}>
                     <LogOut />
                   </button>
                   <button className="cta blue" onClick={share}>
-                    邀请好友
+                    {l('邀请好友', 'Invite')}
                   </button>
                   <button
                     disabled={!host}
                     className="cta"
                     onClick={() => api.send('start')}
                   >
-                    {host ? '开始比赛' : '等待房主'}
+                    {host
+                      ? l('开始比赛', 'Start race')
+                      : l('等待房主', 'Waiting for host')}
                   </button>
                 </div>
               </section>
@@ -351,19 +426,27 @@ function Game() {
           </div>
           <div className="spin">
             <RefreshCw size={17} />
-            拖动旋转角色
+            {l('拖动旋转角色', 'Drag to rotate')}
           </div>
         </>
       ) : (
         <>
           <div className="hud">
             <b>
-              {w.round}/3　{titles[w.round]}
+              {w.round}/3{' · '}
+              {en
+                ? ['', 'Lily Seesaw', 'Orange Run', 'Last Petal'][w.round]
+                : titles[w.round]}
             </b>
             <b>
               {w.round < 3
-                ? '晋级 ' + w.order.length + ' / ' + (w.round === 1 ? 10 : 6)
-                : '生存 ' + (w.phase === 'end' ? 1 : alive.length) + ' / 6'}
+                ? l('晋级 ', 'Qualified ') +
+                  w.order.length +
+                  ' / ' +
+                  (w.round === 1 ? 10 : 6)
+                : l('生存 ', 'Left ') +
+                  (w.phase === 'end' ? 1 : alive.length) +
+                  ' / 6'}
             </b>
             {w.round !== 3 && (
               <b>
@@ -372,13 +455,20 @@ function Game() {
                   : w.phase === 'ready'
                     ? 90
                     : 0}{' '}
-                秒
+                {l('秒', 's')}
               </b>
             )}
           </div>
           {w.phase === 'ready' && (
             <div className="go">
-              {goals[w.round]}
+              {en
+                ? [
+                    '',
+                    'Land at the yellow flags, then race past the wave!',
+                    'Dodge the oranges and jump the windmill gap!',
+                    'Jump the bar and escape the petals marked X!'
+                  ][w.round]
+                : goals[w.round]}
               <strong>{Math.ceil(w.timer)}</strong>
             </div>
           )}
@@ -386,28 +476,52 @@ function Game() {
             (me && !me.out && !me.rank ? (
               <div className="status">
                 <Wind />
-                {me.slide ? '滑行中' : me.used ? '冲扑已用' : 'Shift　空中冲扑'}
+                {me.slide
+                  ? l('滑行中', 'Sliding')
+                  : me.used
+                    ? l('冲扑已用', 'Dive used')
+                    : l('Shift　空中冲扑', 'Shift · Air dive')}
               </div>
             ) : (
               <div className="status">
-                <button title="上一位" onClick={() => cycle(-1)}>
+                <button
+                  title={l('上一位', 'Previous player')}
+                  onClick={() => cycle(-1)}
+                >
                   <ArrowLeft />
                 </button>
-                {me?.rank ? '已晋级' : me ? '已淘汰' : '观战'} · {target?.name}
-                {target?.bot ? '（机器人）' : ''}
-                <button title="下一位" onClick={() => cycle(1)}>
+                {me?.rank
+                  ? l('已晋级', 'Qualified')
+                  : me
+                    ? l('已淘汰', 'Out')
+                    : l('观战', 'Watching')}{' '}
+                · {displayName(target)}
+                {target?.bot ? l('（机器人）', ' (bot)') : ''}
+                <button
+                  title={l('下一位', 'Next player')}
+                  onClick={() => cycle(1)}
+                >
                   <ArrowRight />
                 </button>
-                <button title="离开" onClick={leave}>
+                <button title={l('离开', 'Leave')} onClick={leave}>
                   <LogOut size={19} />
                 </button>
               </div>
             ))}
           {w.phase === 'score' && (
             <section className="panel result">
-              <h2>{me?.rank ? '成功晋级！' : me ? '本轮淘汰' : '本轮结束'}</h2>
+              <h2>
+                {me?.rank
+                  ? l('成功晋级！', 'Qualified!')
+                  : me
+                    ? l('本轮淘汰', 'Eliminated')
+                    : l('本轮结束', 'Round over')}
+              </h2>
               <p>
-                {w.order.length} 人晋级 · {Math.ceil(w.timer)} 秒后进入下一轮
+                {w.order.length} {l('人晋级', 'qualified')} ·{' '}
+                {en ? 'Next round in ' : ''}
+                {Math.ceil(w.timer)}
+                {l(' 秒后进入下一轮', 's')}
               </p>
               <div className="seats">
                 {w.order.map((id, i) => {
@@ -416,7 +530,7 @@ function Game() {
                     <div key={id}>
                       {i + 1}
                       <i style={{ backgroundColor: colors[p.color] }} />
-                      {p.name} {p.bot && <Bot size={18} />}
+                      {displayName(p)} {p.bot && <Bot size={18} />}
                     </div>
                   );
                 })}
@@ -427,19 +541,22 @@ function Game() {
             <div className="panel award">
               <h2>
                 <Trophy />
-                {winner?.name}
-                {winner?.bot ? '（机器人）' : ''} 夺冠！
+                {displayName(winner)}
+                {winner?.bot ? l('（机器人）', ' (bot)') : ''}
+                {l(' 夺冠！', ' wins!')}
               </h2>
               <div className="actions">
                 <button className="cta blue" onClick={leave}>
-                  返回首页
+                  {l('返回首页', 'Home')}
                 </button>
                 <button
                   className="cta"
                   disabled={!host}
                   onClick={() => api.send('start')}
                 >
-                  {host ? '再来一局' : '等待房主'}
+                  {host
+                    ? l('再来一局', 'Play again')
+                    : l('等待房主', 'Waiting for host')}
                 </button>
               </div>
             </div>
@@ -452,13 +569,17 @@ function Game() {
             className="panel dialog"
             onClick={(e) => e.stopPropagation()}
           >
-            <button className="close" onClick={() => show('')}>
+            <button
+              aria-label={l('关闭', 'Close')}
+              className="close"
+              onClick={() => show('')}
+            >
               <X />
             </button>
             {modal === 'join' ? (
               <>
-                <h2>加入房间</h2>
-                <label>你的昵称</label>
+                <h2>{l('加入房间', 'Join room')}</h2>
+                <label>{l('你的昵称', 'Nickname')}</label>
                 <div className="nick">
                   <input
                     value={name}
@@ -467,12 +588,12 @@ function Game() {
                   />
                 </div>
                 {swatches}
-                <label>房间码</label>
+                <label>{l('房间码', 'Room code')}</label>
                 <div className="nick">
                   <input
                     autoFocus
                     value={code}
-                    placeholder="输入 5 位房间码"
+                    placeholder={l('输入 5 位房间码', '5-character room code')}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' && code.length === 5) join(code);
                     }}
@@ -486,21 +607,41 @@ function Game() {
                   onClick={() => join(code)}
                 >
                   <Play />
-                  加入房间
+                  {l('加入房间', 'Join room')}
                 </button>
               </>
             ) : (
               <>
-                <h2>萌芽岛 · 玩法说明</h2>
+                <h2>{l('萌芽岛 · 玩法说明', 'How to play')}</h2>
                 <p>
-                  16 人出发，前 10 名通过灯塔湾，前 6
-                  名登顶果园。决赛坚持到最后就能开花！
+                  {l(
+                    '16 人出发，前 10 名通过灯塔湾，前 6 名登顶果园。决赛坚持到最后就能开花！',
+                    '16 sprouts race through the lagoon. The first 10 reach the orchard and 6 reach the final. Last sprout standing wins!'
+                  )}
                 </p>
-                <p>W A S D　移动　·　鼠标拖动　转向</p>
-                <p>空格　跳跃，按住滑翔，松开收叶</p>
-                <p>Shift　空中冲扑一次，落地滑行半秒</p>
                 <p>
-                  第一轮别漏掉黄旗。第二轮可乘风飞进青环。决赛跳过扫杆，红叉先掉，双线随后。
+                  {l(
+                    'W A S D　移动　·　鼠标拖动　转向',
+                    'WASD to move · Drag to turn'
+                  )}
+                </p>
+                <p>
+                  {l(
+                    '空格　跳跃，按住滑翔，松开收叶',
+                    'Space to jump. Hold to glide, release to fold your leaves.'
+                  )}
+                </p>
+                <p>
+                  {l(
+                    'Shift　空中冲扑一次，落地滑行半秒',
+                    'Shift to dive once per jump. Slide for half a second on landing.'
+                  )}
+                </p>
+                <p>
+                  {l(
+                    '第一轮别漏掉黄旗。第二轮跳过风车沟壑或乘风飞进青环。决赛跳过扫杆，红叉先掉，双线随后。',
+                    'Land at the yellow flags. Jump the windmill gap or ride the fan to the teal ring. In the final, jump the bar. Red X falls first, then orange stripes.'
+                  )}
                 </p>
                 <button
                   className="cta blue"
@@ -509,7 +650,8 @@ function Game() {
                     api.quality = !quality;
                   }}
                 >
-                  画质 · {quality ? '精细' : '流畅'}
+                  {l('画质', 'Graphics')} ·{' '}
+                  {quality ? l('精细', 'High') : l('流畅', 'Performance')}
                 </button>
               </>
             )}

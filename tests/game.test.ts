@@ -248,3 +248,59 @@ test('normal jump and dive have distinct flat-ground ranges', () => {
   assert(distances[0] > 5.6 && distances[0] < 5.95);
   assert(distances[1] > distances[0] + 0.9 && distances[1] < 8.6);
 });
+test('mill trench has no ground, permits the shortcut, and returns fallen runners to checkpoint', () => {
+  const { p, run, w } = scene(2);
+  assert.equal(surface(w, 0, 60)[0], -1);
+  assert.equal(surface(w, 9, 60)[0], 12);
+  Object.assign(p, {
+    s: 58.44,
+    cp: 1,
+    x: 0,
+    y: hill(58.44),
+    vs: C.speed,
+    safe: 2
+  });
+  run(40, { s: 1 });
+  assert(p.respawn > 0);
+  run(60);
+  assert.equal(p.s, 36);
+  Object.assign(p, {
+    s: 57.45,
+    cp: 1,
+    x: 0,
+    y: hill(57.45),
+    vs: C.speed,
+    safe: 2
+  });
+  run(1, { s: 1, j: true });
+  run(47, { s: 1 });
+  assert(p.s > 61.5 && p.ground === 0);
+});
+test('bots keep moving between obstacles and finish both races', () => {
+  for (const round of [1, 2]) {
+    const w = world();
+    w.people = Array.from({ length: round === 1 ? 16 : 10 }, (_, i) =>
+      player(-1 - i, '', 0, true)
+    );
+    nextRound(w, round);
+    const idleTime = new Map();
+    for (let j = 0; j < 2900 && w.phase !== 'score'; j++) {
+      tick(w, new Map());
+      if (w.phase !== 'run') continue;
+      for (const p of w.people) {
+        const stationary =
+          !p.out &&
+          !p.rank &&
+          !p.stun &&
+          !p.respawn &&
+          p.ground >= 0 &&
+          Math.hypot(p.vx, p.vs) < 0.25;
+        const count = stationary ? (idleTime.get(p.id) ?? 0) + 1 : 0;
+        assert(count < 15);
+        idleTime.set(p.id, count);
+      }
+    }
+    assert(w.t < 89);
+    assert.equal(w.order.length, round === 1 ? 10 : 6);
+  }
+});

@@ -1,0 +1,10 @@
+Sprout Island · game sound effects
+Kenney (www.kenney.nl) · Creative Commons Zero 1.0 Universal
+https://creativecommons.org/publicdomain/zero/1.0/
+Original packs
+https://kenney.nl/assets/interface-sounds (bong, click, confirmation, drop, error, pluck, tick)
+https://kenney.nl/assets/impact-sounds (footstep and impact samples)
+https://kenney.nl/assets/rpg-audio (bookFlip1 and cloth1)
+https://kenney.nl/assets/music-jingles (jingles_PIZZI01 and jingles_STEEL00)
+Retrieved from https://github.com/Mcamento8/open-game-sfx-index/tree/main/audio
+Original filenames retained. Ogg files transcoded to MP3. Pitch and layers adjusted in-game.
