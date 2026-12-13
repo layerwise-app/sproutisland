@@ -1,6 +1,12 @@
-import { idle, type Input, type Snapshot } from './sim.ts';
+import { type Input, type Snapshot } from './sim.ts';
 import { soundBank, type Cue } from './audio.ts';
-type Reply = Snapshot & { error?: string; token?: string; id: number };
+type Reply = Snapshot & {
+  error?: string;
+  token?: string;
+  id: number;
+  revision?: number;
+  applied?: number;
+};
 export function client(
   onState: (s: Snapshot | null) => void,
   notify: (s: string) => void
@@ -54,7 +60,7 @@ export function client(
       if (standalone && ws?.readyState === 1)
         ws.send(JSON.stringify({ ...i, type: 'i' }));
       api.queue.push(i);
-      if (api.queue.length > 12) api.queue.shift();
+      if (api.queue.length > (standalone ? 12 : 32)) api.queue.shift();
     },
     leave(explicit = true) {
       generation++;
@@ -81,7 +87,10 @@ export function client(
       const gen = ++generation;
       api.busy = true;
       const hello = { type: 'join', code, name, color: api.color, token };
-      let useHttp = false,
+      let inflight = 0,
+        revision = 0,
+        failures = 0,
+        useHttp = false,
         attempted = false,
         last = 0;
       function retry() {
@@ -110,12 +119,22 @@ export function client(
         notify(api.en ? 'Reconnecting…' : '正在重新连接…');
         again = window.setTimeout(() => api.join(name, code, token), 850);
       }
-      function send(packet: object) {
+      function send(packet: { type: string; [k: string]: unknown }) {
         if (gen !== generation) return;
         const data = JSON.stringify(packet);
         last = performance.now();
         if (useHttp) {
-          void http(data).then(receive).catch(retry);
+          inflight++;
+          void http(data)
+            .then((msg) => {
+              inflight--;
+              failures = 0;
+              receive(msg);
+            })
+            .catch(() => {
+              inflight--;
+              if (!pulse || ++failures >= 4) retry();
+            });
           return;
         }
         if (ws?.readyState !== 1) {
@@ -125,23 +144,44 @@ export function client(
         ws.send(data);
         if (!standalone) timeout = window.setTimeout(retry, 5500);
       }
+      function schedule(delay: number) {
+        clearTimeout(pulse);
+        pulse = window.setTimeout(exchange, delay);
+      }
       function exchange() {
+        pulse = 0;
+        if (gen !== generation) return;
+        const running = api.frame?.w.phase === 'run';
+        if (useHttp && inflight >= (running ? 6 : 1)) {
+          schedule(32);
+          return;
+        }
         const q = api.queue;
-        const input = q.at(-1) ?? idle();
+
         const type = requestStart ? 'start' : 'pulse';
         requestStart = false;
         send({
-          ...input,
-          j: q.some((i) => i.j),
-          d: q.some((i) => i.d),
+          round: api.frame?.w.round,
+          seq: q.at(-1)?.seq ?? seq,
+          moves: q.map((i) => [
+            Math.round(i.x * 1000),
+            Math.round(i.s * 1000),
+            +i.g + 2 * +i.j + 4 * +i.d
+          ]),
           type,
           code,
           token
         });
+        // Overlap high-latency HTTP requests without allowing unbounded backlogs.
+        if (running && useHttp) schedule(95);
       }
       function receive(msg: Reply) {
         if (gen !== generation) return;
         clearTimeout(timeout);
+        if (msg.revision) {
+          if (msg.revision <= revision) return;
+          revision = msg.revision;
+        }
         if (msg.error) {
           const messages: Record<string, string[]> = {
             missing: [
@@ -174,7 +214,7 @@ export function client(
           api.id = msg.id;
           api.watch = 0;
           api.busy = false;
-          seq = 0;
+          seq = msg.applied ?? 0;
           api.queue = [];
           sessionStorage.setItem(
             'sprout',
@@ -218,20 +258,22 @@ export function client(
           api.sound('qualify');
         api.frame = frame;
         onState(frame);
-        if (!standalone) {
+        if (!standalone && !(useHttp && cur.phase === 'run' && pulse)) {
           const delay =
             cur.phase === 'lobby' || cur.phase === 'end'
               ? 420
               : cur.phase === 'run'
                 ? 66
                 : 98;
-          pulse = window.setTimeout(
-            exchange,
-            Math.max(0, delay - (performance.now() - last))
-          );
+          schedule(Math.max(0, delay - (performance.now() - last)));
         }
       }
-      if (!standalone && new URLSearchParams(location.search).has('http')) {
+      // The Layerwise public gateway currently rejects WebSocket upgrades.
+      if (
+        !standalone &&
+        (location.hostname.endsWith('.layerwise.site') ||
+          new URLSearchParams(location.search).has('http'))
+      ) {
         retry();
         return;
       }

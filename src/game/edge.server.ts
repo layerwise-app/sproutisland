@@ -23,12 +23,32 @@ type Member = Seat & {
 type Room = { members: Member[]; w: World; index: number; time: number };
 type Packet = Partial<Input> & {
   type: string;
+  moves?: number[][];
+  round?: number;
   token?: string;
   name?: string;
   color?: number;
   code?: string;
 };
-type Inbox = Record<string, { seen: number; control: Input }>;
+type Inbox = Record<
+  string,
+  { seen: number; round: number; seq: number; moves: number[][] }
+>;
+function readMove(item: Inbox[string], applied: number) {
+  const first = item.seq - item.moves.length + 1;
+  const seq = Math.max(first, applied + 1);
+  const move = item.moves[seq - first];
+  if (!move) return;
+  const [x, s, buttons] = move;
+  return {
+    x: clamp(x / 1000, -1, 1),
+    s: clamp(s / 1000, -1, 1),
+    g: !!(buttons & 1),
+    j: !!(buttons & 2),
+    d: !!(buttons & 4),
+    seq
+  };
+}
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const lifetime = 1000 * 60 * 30;
 function member(msg: Packet, id: number): Member {
@@ -46,7 +66,7 @@ function member(msg: Packet, id: number): Member {
     control: idle()
   };
 }
-function result(code: string, room: Room, who?: Member) {
+function result(code: string, room: Room, revision: number, who?: Member) {
   const seats = room.members.map(({ id, name, color, online }) => ({
     id,
     name,
@@ -56,9 +76,10 @@ function result(code: string, room: Room, who?: Member) {
   return {
     code,
     w: room.w,
+    revision,
     seats,
     host: seats[0]?.id,
-    ...(who ? { id: who.id, token: who.token } : {})
+    ...(who ? { id: who.id, token: who.token, applied: who.applied } : {})
   };
 }
 function expire(room: Room, m: Member) {
@@ -72,10 +93,6 @@ function advance(room: Room, mail: Inbox, now: number) {
     const item = mail[m.token];
     if (item && item.seen >= m.seen) {
       m.seen = item.seen;
-      if (item.control.seq > m.applied) {
-        m.control = item.control;
-        m.applied = m.control.seq;
-      }
     }
     m.online = now - m.seen < 3000;
     if (now - m.seen > 15000) expire(room, m);
@@ -92,6 +109,22 @@ function advance(room: Room, mail: Inbox, now: number) {
     if (phase === 'lobby' || phase === 'end') {
       room.time = now;
       break;
+    }
+    // Replay each buffered sample exactly once at server tick speed, even if
+    // one request spans a press and a release or arrives after the next one.
+    if (phase === 'run') {
+      for (const m of room.members) {
+        const item = mail[m.token];
+        const move =
+          item?.moves && item.round === room.w.round && now - item.seen < 1000
+            ? readMove(item, m.applied)
+            : undefined;
+        if (move) {
+          m.applied = move.seq;
+          m.control = move;
+        } else m.control = { ...idle(), seq: m.applied };
+        inputs.set(m.id, m.control);
+      }
     }
     tick(room.w, inputs);
     if (phase !== room.w.phase) {
@@ -124,7 +157,7 @@ export async function exchange(msg: Packet) {
         })
         .onConflictDoNothing()
         .returning({ code: rooms.code });
-      if (added.length) return result(code, room, m);
+      if (added.length) return result(code, room, 1, m);
     }
     return { error: 'busy' };
   }
@@ -136,14 +169,19 @@ export async function exchange(msg: Packet) {
   const poll = msg.type === 'pulse';
   const auth = typeof token === 'string' && /^[a-f0-9-]{36}$/.test(token);
   if (!join && !auth) return { error: 'expired' };
-  const control: Input = {
-    seq: Number.isSafeInteger(msg.seq) ? msg.seq! : 0,
-    x: Number.isFinite(msg.x) ? clamp(msg.x!, -1, 1) : 0,
-    s: Number.isFinite(msg.s) ? clamp(msg.s!, -1, 1) : 0,
-    g: !!msg.g,
-    j: !!msg.j,
-    d: !!msg.d
-  };
+  const seq = Number.isSafeInteger(msg.seq) ? msg.seq! : 0;
+  const moves = msg.moves ?? [];
+  if (
+    !Array.isArray(moves) ||
+    moves.length > 32 ||
+    moves.some(
+      (v) =>
+        !Array.isArray(v) || v.length !== 3 || !v.every(Number.isSafeInteger)
+    )
+  )
+    return { error: 'invalid' };
+  const path = '$."' + token + '"';
+  const packet = JSON.stringify({ seen: now, seq, moves, round: msg.round });
   const get = async () => (await db.select().from(rooms).where(key))[0];
   // SQLite updates a single player's inbox atomically without replacing
   // someone else's packet while a simulation step is in flight.
@@ -152,7 +190,8 @@ export async function exchange(msg: Packet) {
         await db
           .update(rooms)
           .set({
-            inbox: sql`json_set(${rooms.inbox}, ${'$."' + token + '"'}, json(${JSON.stringify({ seen: now, control })}))`
+            inbox: sql`case when coalesce(json_extract(${rooms.inbox}, ${path + '.seq'}),-1) > ${seq}
+            then ${rooms.inbox} else json_set(${rooms.inbox}, ${path}, json(${packet})) end`
           })
           .where(
             and(
@@ -180,7 +219,8 @@ export async function exchange(msg: Packet) {
       } else {
         m.seen = clock;
         m.online = true;
-        m.applied = 0;
+        // Skip any packets still in flight from the previous page.
+        m.applied = Math.max(m.applied, mail[m.token]?.seq ?? 0) + 32;
         m.control = idle();
       }
     } else if (!m) return { error: 'expired' };
@@ -211,20 +251,21 @@ export async function exchange(msg: Packet) {
       })
       .where(and(key, eq(rooms.version, row.version)))
       .returning({ version: rooms.version });
-    if (updated.length) return result(code, room, join ? m : undefined);
+    if (updated.length)
+      return result(code, room, row.version + 1, join ? m : undefined);
     row = await get();
     if (poll && row) {
       const latest = JSON.parse(row.payload) as Room;
       if (!latest.members.some((v) => v.token === token))
         return { error: 'expired' };
-      return result(code, latest);
+      return result(code, latest, row.version);
     }
   }
   return { error: 'busy' };
 }
 
 export async function handle(raw: string) {
-  if (raw.length > 1024) return { error: 'invalid' };
+  if (raw.length > 1400) return { error: 'invalid' };
   try {
     const data = JSON.parse(raw);
     if (!data || !['join', 'pulse', 'leave', 'start'].includes(data.type))

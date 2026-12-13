@@ -39,7 +39,10 @@ const open = async (i) => {
   p.on('console', (m) => {
     if (m.type() === 'error') console.log('error', m.text().slice(0, 155));
   });
+  let revision = 0;
   function receive(msg, via) {
+    if (msg.revision && msg.revision <= revision) return;
+    if (msg.revision) revision = msg.revision;
     if (msg.error) console.log('room error', msg.error);
     const { w } = msg;
     if (!w) return;
@@ -65,7 +68,7 @@ const open = async (i) => {
       }
     }
   });
-  await p.goto(root + (i ? '?webgl' : ''));
+  await p.goto(root + (i ? '?webgl' : release ? '?stats' : ''));
   await p.waitForSelector('canvas[data-fps]', { timeout: 30000 });
   console.log(i, await p.locator('canvas').getAttribute('data-backend'));
 };
@@ -86,14 +89,25 @@ async function drive(i, round) {
   let prev,
     step = 0;
   while (state[i].phase === 'run' && state[i].round === round) {
-    const w = state[i],
+    let w = state[i],
       p = w.people.find((a) => a.id === i + 1);
     if (!p || p.out || p.rank) break;
-    if (prev === w) {
-      await wait(7);
+    if (release) {
+      // React to the same predicted motion the player sees on screen.
+      const sample = await pages[i].evaluate(
+        () => document.querySelector('canvas')?.dataset.runner
+      );
+      const frame = sample && JSON.parse(sample);
+      if (frame?.r === round) {
+        p = frame.p;
+        w = { ...w, t: frame.t };
+      }
+    }
+    if (prev === w.t) {
+      await wait(9);
       continue;
     }
-    prev = w;
+    prev = w.t;
     let x = 0,
       s = 1,
       j = false;
@@ -117,7 +131,11 @@ async function drive(i, round) {
     } else if (round === 2) {
       const orange = fruit(w.t).find((a) => a.s >= p.s - 0.4 && a.s < p.s + 20);
       x = road(p.s + 2.9) + (orange?.gap ?? 0) - p.x - p.vx * 0.13;
-      j = p.s >= 56.7 && p.s < 59 && p.ground >= 0;
+      if (p.s > 50 && p.s < 63) {
+        const go = botInput(w, p);
+        x = go.x - p.vx * 0.18;
+        j = go.j || go.g;
+      }
     } else {
       const act = botInput(w, p);
       x = act.x - p.vx * 0.18;
@@ -160,7 +178,7 @@ async function play() {
   console.log('room', code);
   await b.goto(
     root +
-      '?webgl&room=' +
+      '?webgl&stats&room=' +
       code +
       (process.argv.includes('--http') ? '&http' : '')
   );

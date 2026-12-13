@@ -3,8 +3,7 @@ import { T, group, blob, sprout, cyl, ball } from './art.ts';
 import { sky, home, lagoon } from './island.ts';
 import {
   player,
-  move,
-  machines,
+  tick,
   idle,
   surface,
   fruit,
@@ -17,6 +16,7 @@ import {
 } from './sim.ts';
 import type { Client } from './client.ts';
 export async function mount(canvas: HTMLCanvasElement, opts: Client) {
+  const stats = new URLSearchParams(location.search).has('stats');
   const renderer = new T.WebGPURenderer({
     canvas,
     antialias: true,
@@ -148,7 +148,7 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
         goal = new T.Vector3(),
         eye = new T.Vector3();
       let latest: World | undefined,
-        local: Player | undefined,
+        projected: World | undefined,
         since = 0;
       const dust = Array.from({ length: opts.quality ? 42 : 12 }, () => ({
         m: ball(stage, '!#fffbdc', 0, 0, 0, 0.05),
@@ -200,7 +200,7 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
           }
         }
         latest = w;
-        if (fresh) local = me && { ...me };
+
         acc += dt;
         let sent = false;
         while (acc >= C.dt) {
@@ -216,26 +216,43 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
           input.j = input.d = false;
           acc -= C.dt;
         }
-        if ((fresh || sent) && me && w.phase === 'run') {
-          local = { ...me };
-          const sim = { ...w, pads: [...w.pads] };
-          for (const event of opts.queue) {
-            const i = { ...event };
-            for (let n = 0; n < 2; n++) {
-              machines(sim, C.dt / 2);
-              move(sim, local, i, C.dt / 2);
-              i.d = i.j = false;
+        // Predict the same ticks as the server. Keep the queue and the received
+        // world immutable, and leave all results to the authoritative snapshot.
+        since = fresh || w.phase !== 'run' ? 0 : Math.min(0.32, since + dt);
+        const playing = me && !me.rank && !me.out;
+        const steps = playing ? opts.queue.length : Math.round(since / C.dt);
+        if (w.phase !== 'run' || !steps) projected = undefined;
+        else if (
+          fresh ||
+          sent ||
+          !projected ||
+          (!playing && projected.t + C.dt * 0.5 < w.t + since)
+        ) {
+          projected = structuredClone(w);
+          const directions = new Map(
+            projected.people
+              .filter((p) => !p.bot && p.id !== opts.id)
+              .map((p) => [
+                p.id,
+                { ...idle(), x: p.vx / C.speed, s: p.vs / C.speed }
+              ])
+          );
+          for (let k = 0; k < steps; k++) {
+            if (playing) directions.set(opts.id, { ...opts.queue[k] });
+            tick(projected, directions);
+            if (projected.phase !== 'run') {
+              projected = undefined;
+              break;
             }
           }
         }
-        // Extrapolate the same server clock by at most one snapshot, including during packet loss.
-        since = fresh || w.phase !== 'run' ? 0 : Math.min(2 * C.dt, since + dt);
-        const display = {
-          ...w,
-          t: w.t + since,
-          bar: w.bar + (since * 2 * Math.PI) / Math.max(5, 8 - w.t * 0.103),
-          tilt: clamp(w.tilt + w.omega * since, -0.188, 0.188)
-        };
+        const display = projected ?? w;
+        if (stats && me)
+          canvas.dataset.runner = JSON.stringify({
+            r: w.round,
+            t: display.t,
+            p: display.people.find((p) => p.id === me.id)
+          });
         step(display);
         for (const a of actors.values())
           a.root.visible =
@@ -246,7 +263,11 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
         for (const server of w.people) {
           if (server.out && w.phase !== 'score') continue;
           const self = server === me,
-            p = self && local ? local : server;
+            predicted = display.people.find((p) => p.id === server.id),
+            p =
+              predicted && !predicted.out && !predicted.rank
+                ? predicted
+                : server;
           if (!actors.has(p.id)) actors.set(p.id, actor(p));
           const a = actors.get(p.id)!,
             pos = a.root.position;
