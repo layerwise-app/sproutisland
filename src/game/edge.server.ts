@@ -1,3 +1,4 @@
+import { fillBots } from './names.ts';
 import { and, eq, lt, sql } from 'drizzle-orm';
 import { db } from '~/db';
 import { raceRooms as rooms } from '~/db/schema';
@@ -232,10 +233,7 @@ export async function exchange(msg: Packet) {
     ) {
       room.w = world();
       room.w.people = room.members.map((v) => player(v.id, v.name, v.color));
-      for (let i = room.w.people.length; i < 16; i++)
-        room.w.people.push(
-          player(-i - 1, 'Sprout ' + (i + 1), (i + 2) % 6, true)
-        );
+      fillBots(room.w.people);
       nextRound(room.w, 1);
       room.time = clock;
     }

@@ -25,6 +25,7 @@ const open = async (i) => {
   browsers.push(b);
   const p = await b.newPage({
     locale: release && !i ? 'en-US' : 'zh-CN',
+    deviceScaleFactor: Number(process.env.GAME_DPR || 1),
     viewport: { width: 1440, height: 900 }
   });
   pages[i] = p;
@@ -204,7 +205,13 @@ async function play() {
   await until(
     () => state.length === 2 && state.every((w) => w?.phase === 'run')
   );
-  assert.equal(state[0].people.filter((p) => p.bot).length, 14);
+  const botNames = (w) => w.people.filter((p) => p.bot).map((p) => p.name);
+  const roster = botNames(state[0]);
+  assert.equal(roster.length, 14);
+  assert.equal(new Set(roster).size, 14);
+  assert(roster.every((name) => name && !/\d/.test(name)));
+  assert.deepEqual(botNames(state[1]), roster);
+  console.log('identical names', roster.join(', '));
   if (release) {
     await Promise.all([drive(0, 1), drive(1, 1)]);
     for (const h of history)
@@ -303,6 +310,8 @@ async function play() {
       state.every((w) => w.phase === 'run' && w.round === r + 1)
     );
     assert.equal(state[0].people.length, n);
+    for (const w of state)
+      assert(botNames(w).every((name) => roster.includes(name)));
     const driving = Promise.all([drive(0, r + 1), drive(1, r + 1)]);
     await wait(1500);
     await screenshot(r === 1 ? 'orchard' : r === 2 ? 'clouds' : 'bloom');
@@ -353,7 +362,9 @@ async function play() {
   await a.getByText(release ? 'Play again' : '再来一局').click();
   await until(() => state.every((s) => s.phase === 'ready' && s.round === 1));
   assert.equal(state[0].people.filter((p) => !p.bot).length, 2);
-  console.log('rematch', code);
+  assert.notDeepEqual(botNames(state[0]), roster);
+  assert.deepEqual(botNames(state[1]), botNames(state[0]));
+  console.log('rematch', code, 'new roster', botNames(state[0]).join(', '));
 }
 async function controls() {
   await open(0);

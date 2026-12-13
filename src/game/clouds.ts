@@ -1,3 +1,4 @@
+import { mineral } from './scenery.ts';
 import {
   T,
   ball,
@@ -78,6 +79,38 @@ function balloon(
         0.37 * d,
         0.026
       );
+  ring(b, gold, 0, 1.68, 0, 0.72, 0.054);
+  for (let j = 0; j < 12; j++) {
+    const a = (tau * j) / 12;
+    ball(b, gold, 1.41 * Math.cos(a), -0.3, 1.41 * Math.sin(a), 0.075);
+    for (let i = 0; i < 5; i++) {
+      const t = a + (tau * i) / 60;
+      ball(
+        b,
+        milk,
+        1.38 * Math.cos(t),
+        -0.34 - 0.22 * Math.sin((i * Math.PI) / 5),
+        1.38 * Math.sin(t),
+        0.077,
+        0.067,
+        0.079,
+        10
+      );
+    }
+  }
+  for (let i = 0; i < 5; i++)
+    box(
+      b,
+      i % 2 ? '#c16e36' : '#f0a236',
+      0,
+      -2.99 - i * 0.113,
+      0,
+      0.914,
+      0.106,
+      0.914,
+      0.05
+    );
+  ball(b, '!#ffed83', 0, -2.65, 0, 0.112, 0.28, 0.112);
   box(b, '#d87945', 0, -3.14, 0, 0.86, 0.65, 0.86, 0.11);
   box(b, gold, 0, -2.86, 0, 0.94, 0.14, 0.94, 0.06);
   return b;
@@ -94,7 +127,7 @@ export function cloudCourse(g: T.Object3D) {
     const h = i % 3 === 0;
     cloud(
       env,
-      (i % 2 ? 1 : -1) * (h ? 14 + rand() * 24 : rand() * 23),
+      (i % 2 ? 1 : -1) * (h ? 22 + rand() * 24 : rand() * 23),
       h ? rand() * 9 - 6 : -8 - rand() * 6,
       9 - rand() * 107,
       1.9 + rand() * 2.45,
@@ -181,7 +214,7 @@ export function cloudCourse(g: T.Object3D) {
     }
     cyl(
       g1,
-      jump ? '#ffde4f' : '#78f2ef',
+      mineral(jump ? '#ffde4f' : '#78f2ef', 'cloth'),
       0,
       -0.086,
       0,
@@ -191,6 +224,21 @@ export function cloudCourse(g: T.Object3D) {
       56
     );
     ring(g1, milk, 0, 0.01, 0, r - 0.38, 0.047);
+    for (let j = 0; j < 36; j++) {
+      const a = (j * tau) / 36;
+      box(
+        g1,
+        milk,
+        Math.sin(a) * (r - 0.55),
+        0.008,
+        Math.cos(a) * (r - 0.55),
+        0.139,
+        0.024,
+        0.042,
+        0.01,
+        1
+      ).rotation.y = a;
+    }
     if (jump) {
       for (const z of [-0.45, 0.35]) chevron(g1, 0, z, orange);
       ring(g1, orange, 0, 0.01, 0, r - 0.62, 0.042);

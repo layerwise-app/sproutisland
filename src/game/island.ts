@@ -1,3 +1,14 @@
+import { cloud, tide, wake } from './atmosphere.ts';
+export { cloud };
+import {
+  groveTree as tree,
+  villa as house,
+  beacon,
+  tuft,
+  mineral,
+  randomStream as rng
+} from './scenery.ts';
+export { tree, rng };
 import {
   T,
   group,
@@ -7,7 +18,6 @@ import {
   rod,
   mesh,
   ring,
-  paint,
   batch,
   blob,
   flower,
@@ -26,39 +36,11 @@ import {
 } from './sim.ts';
 type G = T.Object3D;
 const white = '#fffaf1',
-  pink = '#ff739a',
   blue = '#1573d8',
   gold = '#ffba10',
   red = '#ff4934',
   wood = '#c57237',
   leaf = '#65bb22';
-export function rng(seed = 512) {
-  return () => {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
-}
-export function cloud(
-  g: G,
-  x: number,
-  y: number,
-  z: number,
-  r: number,
-  c = white
-) {
-  for (let i = -2; i <= 2; i++)
-    ball(
-      g,
-      c,
-      x + i * r * 0.73,
-      y + (Math.abs(i) === 1 ? 0.26 : i === 0 ? 0.46 : 0) * r,
-      z + Math.cos(i * 7) * 0.35 * r,
-      r * (i === 0 ? 1.07 : 0.89),
-      r * (i === 0 ? 1.02 : 0.54),
-      r * 0.74,
-      16
-    );
-}
 export function sky(scene: T.Scene, round: number) {
   const stops =
     round === 4
@@ -67,7 +49,7 @@ export function sky(scene: T.Scene, round: number) {
         ? ['#7255e3', '#97d2ff', '#ffe1fd', '#a89cfa']
         : round === 2
           ? ['#75abff', '#ffcdb8', '#ffe8bd', '#fd9689']
-          : ['#33adff', '#8edfff', '#fffbdc', '#c0faff'];
+          : ['#189bf9', '#79dfff', '#fffadc', '#c0faff'];
   scene.background = texture(8, 512, (c) => {
     const grad = c.createLinearGradient(0, 0, 0, 512);
     [0, 0.29, 0.51, 1].forEach((n, i) => grad.addColorStop(n, stops[i]));
@@ -85,60 +67,9 @@ export function sky(scene: T.Scene, round: number) {
     round === 0 ? 0.011 : 0.009
   );
 }
-let water: T.MeshBasicMaterial;
 export function sea(g: G, Y: number, home = false, fine = true) {
-  if (!water) {
-    const map = texture(512, 512, (c) => {
-      const rand = rng(),
-        pts = Array.from({ length: 70 }, () => [rand() * 512, rand() * 512]),
-        data = c.createImageData(512, 512);
-      for (let y = 0; y < 512; y++)
-        for (let x = 0; x < 512; x++) {
-          const u =
-              x + 6 * Math.cos(y * 0.073) + 4 * Math.sin(y * 0.147 + x * 0.061),
-            v = y + 8 * Math.sin(x * 0.061);
-          let a = 1e8,
-            b = a;
-          for (const p of pts) {
-            const dx = Math.abs(p[0] - u),
-              dy = Math.abs(p[1] - v),
-              d = Math.min(dx, 512 - dx) ** 2 + Math.min(dy, 512 - dy) ** 2;
-            if (d < a) {
-              b = a;
-              a = d;
-            } else if (d < b) b = d;
-          }
-          const i = 4 * (x + 512 * y),
-            f = Math.exp((Math.sqrt(a) - Math.sqrt(b)) * 0.26);
-          const shade =
-            205 +
-            12 * Math.sin(y * 0.123 + x * 0.061) +
-            8 * Math.cos(x * 0.0245 - y * 0.061);
-          data.data.set(
-            [shade + 48 * f, shade + 48 * f, shade + 48 * f, 255],
-            i
-          );
-        }
-      c.putImageData(data, 0, 0);
-    });
-    map.wrapS = map.wrapT = T.RepeatWrapping;
-    map.repeat.set(44, 46);
-    water = new T.MeshBasicMaterial({ map, vertexColors: true });
-  }
-  const geo = new T.PlaneGeometry(240, 240, 32, 144);
-  geo.rotateX(-Math.PI / 2);
-  const vs = geo.attributes.position,
-    arr = [];
-  for (let j = 0; j < vs.count; j++) {
-    const d = home ? -vs.getZ(j) : Math.abs(vs.getX(j)) * 0.42;
-    const c = new T.Color('#3cffe6')
-      .lerp(new T.Color('#00dafa'), clamp(d / 7, 0, 1))
-      .lerp(new T.Color('#007ae0'), clamp((d - 3) / 19, 0, 1));
-    arr.push(...c.toArray());
-  }
-  geo.setAttribute('color', new T.Float32BufferAttribute(arr, 3));
-  mesh(g, geo, water, 0, Y, 0);
-  const glints = group(g, 0, Y + 0.029),
+  const update = tide(g, Y, home, fine);
+  const glints = group(g, 0, Y + 0.049),
     rand = rng();
   for (let i = 0; i < (home ? 300 : 800) * (fine ? 1 : 0.26); i++) {
     const x = (rand() - 0.5) * (home ? 29 : 70),
@@ -157,63 +88,10 @@ export function sea(g: G, Y: number, home = false, fine = true) {
   }
   batch(glints, false);
   return (t: number) => {
-    water.map!.offset.set(t * 0.003, t * 0.002);
+    update(t);
     glints.position.x = Math.sin(t) * 0.16;
     glints.scale.y = 1 + 0.6 * Math.sin(t * 3);
   };
-}
-export function tree(
-  g: G,
-  x: number,
-  y: number,
-  z: number,
-  r: number,
-  orange = false
-) {
-  const a = group(g, x, y, z);
-  a.scale.setScalar(r);
-  rod(a, '#975525', 0, -0.1, 0, -0.18, 1.32, 0, 0.16);
-  rod(a, '#975525', -0.13, 0.77, 0, 0.55, 1.48, 0, 0.092);
-  for (let i = 0; i < 7; i++) {
-    const ang = (i * tau) / 7,
-      b = Math.sin(ang),
-      d = Math.cos(ang);
-    ball(
-      a,
-      [leaf, '#4da729', '#83c420'][i % 3],
-      b * 0.59,
-      1.68 + 0.15 * Math.sin(3 * i),
-      d * 0.59,
-      0.61,
-      0.57,
-      0.62
-    );
-    ball(
-      a,
-      orange ? '#ff8a0b' : '#ffda09',
-      b * 1.1,
-      1.45 + 0.18 * Math.cos(4 * i),
-      d * 1.1,
-      0.177,
-      0.2,
-      0.177
-    );
-  }
-  ball(a, leaf, 0, 2.1, 0, 0.91, 0.73, 0.91);
-}
-function house(g: G, x: number, y: number, z: number, r: number, i: number) {
-  const a = group(g, x, y, z);
-  a.scale.setScalar(r);
-  a.rotation.y = 0.28;
-  box(a, white, 0, 0.97, 0, 2, 2.08, 1.9, 0.13);
-  if (i % 2) ball(a, blue, 0, 2, 0, 0.99, 0.92, 0.94, 24);
-  else
-    for (const k of [-1, 1])
-      box(a, '#f8843d', k * 0.54, 2.14, 0, 1.27, 0.18, 2.12).rotation.z =
-        -k * 0.34;
-  for (const k of [-1, 1])
-    box(a, '#1451a3', k * 0.51, 1.31, 0.954, 0.31, 0.59, 0.12, 0.06);
-  box(a, blue, 0, 0.38, 0.954, 0.42, 0.87, 0.13, 0.065);
 }
 export function lighthouse(g: G, x: number, y: number, z: number, r: number) {
   const a = group(g, x, y, z);
@@ -248,6 +126,7 @@ export function lighthouse(g: G, x: number, y: number, z: number, r: number) {
   ball(a, red, 0, 4.41, 0, 0.68, 0.49, 0.68, 24);
   cyl(a, red, 0, 4.89, 0, 0.053, 0.55);
   ball(a, gold, 0, 5.2, 0, 0.11);
+  beacon(a);
 }
 function coast(
   g: G,
@@ -259,6 +138,7 @@ function coast(
 ) {
   const a = group(g, x, y, z);
   a.scale.setScalar(r);
+  wake(g, x, y, z, r * 4.95, r * 3.38);
   ball(a, '#ffda98', 0, -0.28, 0, 5.05, 1.09, 3.2, 22);
   ball(a, '#97d435', 0, 0.28, 0, 4.38, 0.68, 2.75);
   for (let i = 0; i < 15; i++) {
@@ -275,7 +155,16 @@ function coast(
       1.43,
       0.39
     ).rotation.set(0.2, i, 0.18);
-    ball(a, leaf, b * 0.83, 0.68, d * 0.9, 0.75, 0.75, 0.72);
+    ball(a, leaf, b * 0.83, 0.54, d * 0.9, 0.716, 0.564, 0.72);
+    for (let j = 0; j < 4; j++)
+      tuft(
+        a,
+        b * 0.9 + 0.31 * Math.sin(j),
+        0.766,
+        d * 0.93 + 0.32 * Math.cos(j),
+        0.63 + 0.15 * Math.cos(j * 6 + i),
+        i + j
+      );
   }
   if (light) {
     lighthouse(a, 0, 0.93, 0, 1);
@@ -296,6 +185,10 @@ function coast(
 function sail(g: G, x: number, y: number, z: number, r: number) {
   const a = group(g, x, y, z);
   a.scale.setScalar(r);
+  wake(g, x, y, z, r * 1.36, r * 0.56);
+  for (let i = 0; i < 3; i++)
+    ball(a, '#fffbd4', -0.4 + i * 0.4, 0.176, 0.414, 0.053, 0.053, 0.052);
+  cyl(a, red, 0.17, 2.55, 0, 0.114, 0.38, 0, 3).rotation.z = -Math.PI / 2;
   ball(a, blue, 0, 0.09, 0, 1.14, 0.34, 0.48);
   box(a, white, 0, 0.27, 0, 2.36, 0.17, 0.89);
   cyl(a, wood, 0, 1.41, 0, 0.034, 2.35);
@@ -321,23 +214,44 @@ function sail(g: G, x: number, y: number, z: number, r: number) {
 function lotus(g: G, x: number, y: number, z: number, r: number) {
   const a = group(g, x, y, z);
   a.scale.setScalar(r);
-  cyl(a, '#8bda13', 0, 0, 0, 1, 0.095);
-  for (let i = 0; i < 10; i++) {
+  wake(g, x, y, z, r * 1.02);
+  cyl(a, '#70bf17', 0, -0.023, 0, 1, 0.13, 0.99, 36);
+  for (let i = 0; i < 14; i++) {
     const b = group(a);
     b.rotation.y = i * 2.4;
-    ball(
+    const petal = mesh(
       b,
-      i % 2 ? pink : '#ffbed1',
-      0.32,
-      0.35,
-      0,
-      0.17,
-      0.41,
-      0.22
-    ).rotation.z = -0.19 - (i % 3) * 0.41;
+      geom('lotus', () => {
+        const geo = new T.SphereGeometry(1, 16, 12),
+          p = geo.attributes.position;
+        const tint = [];
+        for (let j = 0; j < p.count; j++) {
+          const h = p.getY(j);
+          p.setXYZ(
+            j,
+            p.getX(j) * (1 - h * 0.52) + h * h * 0.66,
+            h,
+            p.getZ(j) * (1 - h * 0.55)
+          );
+          tint.push(1, 0.68 + h * 0.32, 0.84 + h * 0.16);
+        }
+        geo.setAttribute('color', new T.Float32BufferAttribute(tint, 3));
+        geo.computeVertexNormals();
+        return geo;
+      }),
+      lotusPaint[i % 2],
+      i < 7 ? 0.423 : 0.201,
+      i < 7 ? 0.275 : 0.428,
+      0
+    );
+    petal.scale.set(0.098, 0.431, 0.181);
+    petal.rotation.z = i < 7 ? -1.06 : -0.494;
   }
-  ball(a, gold, 0, 0.47, 0, 0.27);
+  ball(a, gold, 0, 0.485, 0, 0.2);
 }
+const lotusPaint = ['#ff9dcf', '#fff2ef'].map(
+  (color) => new T.MeshStandardMaterial({ color, vertexColors: true })
+);
 export function home(g: G, aspect: number, fine = true) {
   const small = aspect < 1.07;
   const rand = rng(),
@@ -354,7 +268,28 @@ export function home(g: G, aspect: number, fine = true) {
   ring(bank, '#ffdb89', 0, -0.315, 0, 1.811, 0.115);
   cyl(bank, '#87ce25', 0, -0.156, 0, 1.944, 0.14, 1.942, 64);
   ring(bank, '#9add32', 0, -0.137, 0, 1.82, 0.137);
-  cyl(bank, '#9add32', 0, -0.062, 0, 1.85, 0.124, 1.807, 64);
+  cyl(bank, mineral('#a3e439', 'grass'), 0, -0.061, 0, 1.863, 0.125, 1.832, 88);
+  for (let j = 0; j < 105; j++) {
+    const t = j * 2.4,
+      x = Math.sin(t),
+      z = Math.cos(t);
+    const r = 1.35 + Math.sin(j * 7) * 0.42;
+    if (z < 0.25 || Math.abs(x) > 0.65)
+      tuft(bank, x * r, -0.014, z * r, 0.14 + 0.24 * Math.sin(j * 19) ** 2, j);
+    if (j < 48) {
+      ball(
+        bank,
+        j % 3 === 0 ? '#e59949' : '#ffbd5c',
+        x * 1.82,
+        -0.433,
+        z * 1.82,
+        0.096,
+        0.081,
+        0.096,
+        10
+      );
+    }
+  }
   for (let i = 0; i < 65; i++) {
     const a = i * 2.4,
       d = 1.54 + rand() * 0.27,
@@ -362,6 +297,7 @@ export function home(g: G, aspect: number, fine = true) {
       z = d * Math.cos(a);
     if (z < 0.34 || Math.abs(x) > 1.31) {
       const h = 0.08 + rand() * 0.33;
+      tuft(bank, x, h * 0.34, z + 0.12, h + 0.18, i);
       ball(bank, i % 3 ? '#66bd1e' : '#36a533', x, h * 0.2, z, 0.32, h, 0.28);
       if (i % 2 === 0)
         flower(
@@ -416,27 +352,29 @@ export function home(g: G, aspect: number, fine = true) {
     ball(spark, '!#ffffff', 0, 0, 0, 0.011, r * 1.36, 0.011, 8);
   }
   batch(shine, false);
-  for (let i = 0; i < 4; i++)
-    ring(
-      terrain,
-      i % 2 ? '!#c5ffff' : '!#68fff6',
-      cx,
-      -0.633,
-      0,
-      2 + i * 0.14,
-      0.022
-    );
+  const surf = wake(terrain, cx, -0.65, 0, 2.1);
   const edge = Math.tan(0.342) * aspect;
   coast(terrain, edge * 19 * 0.756, -0.64, -13, small ? 0.34 : 0.666, true);
   coast(terrain, -edge * 18 * 0.91, -0.64, -12, small ? 0.42 : 0.79);
   sail(terrain, small ? -0.99 : edge * 15 * 0.012, -0.66, -9, 0.44);
+  for (let i = 0; i < 12; i++) {
+    const x = (i - 5.5) * 5;
+    cloud(
+      terrain,
+      x,
+      1.55 + Math.sin(i * 7) * 0.6,
+      -43 + 5 * Math.sin(i),
+      1 + rand() * 1.4,
+      '#daf1ff'
+    );
+  }
   for (let j = 0; j < 15; j++) {
     cloud(
       terrain,
       ((j % 5) - 2 + 0.32 * Math.sin(j)) * edge * 22,
-      3.2 + Math.sin(j * 1.83) * 1.84,
+      3.85 + Math.sin(j * 1.83) * 1.92,
       -18 - 2 * (j % 4),
-      0.45 + rand() * 0.91
+      0.33 + rand() * 0.71
     );
   }
   for (let i = 0; i < 15; i++) {
@@ -474,6 +412,7 @@ export function home(g: G, aspect: number, fine = true) {
         0.25 + rand() * 0.33,
         0.105
       ).rotation.z = rand() * 2 - 1;
+      tuft(terrain, v, -0.19, z + 0.21, 0.55 + Math.cos(i) * 0.21, i);
       if (i % 4 === 0)
         flower(
           terrain,
@@ -490,6 +429,8 @@ export function home(g: G, aspect: number, fine = true) {
     hero,
     ocean: (t: number) => {
       ocean(t);
+      surf.rotation.z = t * 0.088;
+      surf.scale.setScalar(2.1 + 0.045 * Math.sin(t * 2));
       shine.position.y = 0.05 * Math.sin(t * 2);
     }
   };
@@ -508,7 +449,7 @@ export function dock(
     const z = ((i + 0.5) * l) / n - l / 2;
     box(
       a,
-      i % 2 ? '#f9b268' : '#ffbe76',
+      mineral(i % 2 ? '#f9b268' : '#ffbe76', 'wood', i % 4),
       0,
       -0.175,
       z,
@@ -528,7 +469,21 @@ export function dock(
       cyl(a, wood, x, -0.27, z, 0.21, 1.79);
       cyl(a, gold, x, 0.69, z, 0.225, 0.18);
       cyl(a, white, x, 0.5, z, 0.254, 0.16);
-      if (j < 3) rod(a, white, x, 0.51, z, x, 0.51, z + l / 3, 0.058);
+      if (j < 3)
+        for (let q = 0; q < 8; q++) {
+          const sag = (q: number) => 0.51 - 0.29 * Math.sin((q * Math.PI) / 8);
+          rod(
+            a,
+            white,
+            x,
+            sag(q),
+            z + (l * q) / 24,
+            x,
+            sag(q + 1),
+            z + (l * (q + 1)) / 24,
+            0.058
+          );
+        }
       if (flag && j === 3) {
         cyl(a, gold, x, 1.58, z, 0.07, 2.1);
         ball(a, gold, x, 2.69, z, 0.165);
@@ -595,20 +550,34 @@ export function lagoon(g: G, fine = true) {
       0.86
     );
   }
+  for (const [x, s] of lilies) wake(staticWorld, x, -1, -s, 2.22);
+  for (const [x, s] of stones) wake(staticWorld, x, -1, -s, 2.69, 2.46);
+  wake(staticWorld, -3.6, -1, -13, 4.67, 7.18);
   const pivot = group(g, -3.6, 0.22, -13);
+  for (let j = 0; j < 16; j++) {
+    const a = (tau * j) / 16;
+    rod(
+      pivot,
+      '#62de6b',
+      0,
+      0.003,
+      0,
+      Math.sin(a) * 3.75,
+      0.004,
+      -Math.cos(a) * 6.21,
+      0.017
+    );
+  }
+  cyl(pivot, '#83eb62', 0, 0.005, 0, 0.28, 0.014);
+  for (const k of [-1, 1]) {
+    cyl(pivot, '#ec9212', k * 4.05, -0.24, 0, 0.42, 0.123).rotation.z =
+      Math.PI / 2;
+    cyl(pivot, gold, k * 4.12, -0.24, 0, 0.271, 0.127).rotation.z = Math.PI / 2;
+  }
   cyl(pivot, '#37cc5f', 0, -0.246, 0, 4.05, 0.48, 4.05, 56).scale.z = 6.65;
   ring(pivot, '#95ee60', 0, -0.052, 0, 4, 0.057).scale.y = 1.65;
+  batch(pivot);
   cyl(staticWorld, '#40ae38', -3.6, -0.72, -13, 1.5, 1.49, 0.6);
-  for (const k of [-1, 1])
-    cyl(
-      staticWorld,
-      gold,
-      -3.6 + k * 4.04,
-      -0.024,
-      -13,
-      0.33,
-      0.19
-    ).rotation.z = Math.PI / 2;
   const pads = lilies.map(([x, s]) => {
     const a = group(g, x, 0, -s);
     const shape = geom(
@@ -616,6 +585,22 @@ export function lagoon(g: G, fine = true) {
       () => new T.CylinderGeometry(2, 2, 0.32, 52, 1, false, 0.82, 5.97)
     );
     mesh(a, shape, '#b0e828', 0, -0.16, 0);
+    const veins = group(a);
+    for (let n = 0; n < 11; n++) {
+      const ang = 0.92 + n * 0.55;
+      rod(
+        veins,
+        '#d6f851',
+        0,
+        0.002,
+        0,
+        1.79 * Math.sin(ang),
+        0.002,
+        1.79 * Math.cos(ang),
+        0.012
+      );
+    }
+    batch(veins);
     const foam = group(a);
     for (let i = 0; i < 14; i++)
       ball(
@@ -626,10 +611,13 @@ export function lagoon(g: G, fine = true) {
         2 * Math.sin(i * 2.4),
         0.111
       );
+    batch(foam, false);
     return { a, foam };
   });
-  for (const [x, s] of stones)
-    box(staticWorld, '#39d581', x, -0.64, -s, 4, 1.28, 3.4, 0.3);
+  for (const [x, s] of stones) {
+    box(staticWorld, '#1abb9d', x, -0.756, -s, 4, 1.28, 3.4, 0.3);
+    box(staticWorld, '#4ee489', x, -0.224, -s, 4, 0.448, 3.4, 0.22);
+  }
   const wave = group(g, 0, 0, -38.4);
   for (let j = 0; j < 64; j++) {
     const z = j * 0.3 - 9.6,

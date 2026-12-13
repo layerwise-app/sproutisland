@@ -7,7 +7,11 @@ type Paint = string | T.Material;
 const shapes = new Map<string, T.BufferGeometry>(),
   paints = new Map<string, T.Material>();
 export function geom(key: string, make: () => T.BufferGeometry) {
-  if (!shapes.has(key)) shapes.set(key, make());
+  if (!shapes.has(key)) {
+    const g = make();
+    g.userData.shared = true;
+    shapes.set(key, g);
+  }
   return shapes.get(key)!;
 }
 export function paint(c: Paint) {
@@ -259,6 +263,105 @@ export function flower(
   ball(f, '#ffb609', 0, 0, r * 0.33, r * 0.68, r * 0.68, r * 0.46);
   return f;
 }
+// Project a gridded cube onto a soft, slightly inflated superellipsoid.
+// Analytic normals stay smooth over the six UV seams, including at silhouette.
+function gumdrop(hero: boolean) {
+  const n = hero ? 34 : 12;
+  const g = new T.BoxGeometry(2, 2, 2, n, n, n);
+  const { position: p, normal: v } = g.attributes;
+  const tint = [];
+  const power = 5.35;
+  const f = (x: number) => 0.1 * x * x + 0.9 * Math.abs(x) ** power;
+  const slope = (x: number) =>
+    0.2 * x + 0.9 * power * Math.sign(x) * Math.abs(x) ** (power - 1);
+  for (let j = 0; j < p.count; j++) {
+    const x = p.getX(j),
+      y = p.getY(j),
+      z = p.getZ(j);
+    let lo = 0,
+      hi = 1;
+    for (let k = 0; k < 15; k++) {
+      const mid = (lo + hi) / 2;
+      if (f(x * mid) + f(y * mid) + f(z * mid) < 1) lo = mid;
+      else hi = mid;
+    }
+    const u = x * hi,
+      b = y * hi,
+      d = z * hi;
+    p.setXYZ(j, u * 0.5, b * 0.47, d * 0.441);
+    const normal = new T.Vector3(
+      slope(u) / 0.5,
+      slope(b) / 0.47,
+      slope(d) / 0.441
+    ).normalize();
+    v.setXYZ(j, normal.x, normal.y, normal.z);
+    const shade =
+      0.992 -
+      0.13 * Math.max(0, -b) ** 2 -
+      0.31 * Math.exp(-17 * (u * u + d * d)) * Math.max(b, 0) -
+      0.13 * Math.exp(-6 * (d * d + (b + 0.22) ** 2)) * Math.abs(u);
+    tint.push(shade, shade, shade);
+  }
+  g.setAttribute('color', new T.Float32BufferAttribute(tint, 3));
+  return g;
+}
+function seedLeaf(k: number, n: number) {
+  const g = new T.SphereGeometry(1, n, Math.ceil(n * 0.7)),
+    p = g.attributes.position;
+  const tint = [];
+  for (let i = 0; i < p.count; i++) {
+    const a = k * p.getX(i),
+      b = p.getY(i),
+      d = p.getZ(i);
+    p.setXYZ(
+      i,
+      p.getX(i),
+      b * (0.97 + 0.23 * a) + 0.065 * (1 - a * a),
+      d * (0.97 + 0.21 * a) - a * a * 0.28
+    );
+    const light = 0.89 + 0.14 * a + 0.17 * b;
+    tint.push(light, light, light);
+  }
+  g.setAttribute('color', new T.Float32BufferAttribute(tint, 3));
+  g.computeVertexNormals();
+  return g;
+}
+const toys = colors.map((c, i) =>
+  [
+    c,
+    ['#39a831', '#e54122', '#ffaf12', '#09b899', '#208ee8', '#a65de3'][i],
+    ['#287b20', '#b32b12', '#e87904', '#0a7c63', '#1b5bb0', '#7233a0'][i]
+  ].map(
+    (color, k) =>
+      new T.MeshStandardMaterial({
+        color,
+        roughness: k === 1 ? 0.54 : 0.65,
+        vertexColors: true
+      })
+  )
+);
+function tintedOrb(g: Parent, n: number) {
+  return mesh(
+    g,
+    geom('candy' + n, () => {
+      const geo = new T.SphereGeometry(1, n, Math.ceil(n * 0.7));
+      const p = geo.attributes.position,
+        tint = [];
+      for (let j = 0; j < p.count; j++) {
+        const c = 0.9 - 0.17 * p.getY(j);
+        tint.push(c, c, c);
+      }
+      geo.setAttribute('color', new T.Float32BufferAttribute(tint, 3));
+      return geo;
+    }),
+    toys[0][0],
+    0,
+    0,
+    0
+  );
+}
+const pupil = new T.MeshStandardMaterial({ color: '#201a29', roughness: 0.37 });
+
 export function sprout(g: Parent, hero = false) {
   const root = group(g),
     body = group(root, 0, 0.64),
@@ -268,81 +371,59 @@ export function sprout(g: Parent, hero = false) {
     feet: T.Mesh[] = [],
     arms: T.Mesh[] = [],
     leaves: T.Mesh[] = [];
-  const n = hero ? 48 : 16;
-  const main = box(
+  const n = hero ? 48 : 24;
+  const eyes: T.Mesh[] = [];
+  const main = mesh(
     body,
-    colors[0],
+    geom('gum' + hero, () => gumdrop(hero)),
+    toys[0][0],
     0,
     0,
-    0,
-    1,
-    0.94,
-    0.868,
-    0.224,
-    hero ? 7 : 3
+    0
   );
   parts.push(main);
-  greens.push(cyl(head, '#3da330', 0, 0.082, -0.016, 0.073, 0.19));
+  const stem = tintedOrb(head, n);
+  stem.position.set(0, 0.082, -0.016);
+  stem.scale.set(0.079, 0.179, 0.075);
+  greens.push(stem);
   for (const k of [-1, 1]) {
-    ball(
+    const eye = ball(
       body,
-      '#201924',
+      pupil,
       k * 0.224,
-      0.078,
-      0.433,
-      0.041,
-      0.07,
-      0.022,
-      n
-    ).castShadow = false;
-    const leaf = ball(
-      head,
-      '#3da330',
-      k * 0.293,
-      0.305,
-      0,
-      0.33,
-      0.199,
-      0.117,
+      0.077,
+      0.434,
+      0.039,
+      0.067,
+      0.024,
       n
     );
-    leaf.rotation.z = k * 0.43;
+    eye.rotation.y = k * 0.107;
+    eye.castShadow = false;
+    eyes.push(eye);
+    const leaf = mesh(
+      head,
+      geom('seedleaf' + k + '-' + n, () => seedLeaf(k, n)),
+      toys[0][1],
+      k * 0.274,
+      0.282,
+      0
+    );
+    leaf.scale.set(0.318, 0.205, 0.142);
     leaves.push(leaf);
     greens.push(leaf);
-    const arm = ball(
-      body,
-      colors[0],
-      k * 0.54,
-      -0.105,
-      0,
-      0.114,
-      0.198,
-      0.124,
-      n
-    );
+    const arm = tintedOrb(body, n);
+    arm.position.set(k * 0.548, -0.106, 0);
+    arm.scale.set(0.108, 0.184, 0.116);
     parts.push(arm);
     arms.push(arm);
-    const foot = ball(
-      body,
-      '#266c22',
-      k * 0.25,
-      -0.531,
-      0.027,
-      0.146,
-      0.127,
-      0.181,
-      n
-    );
+    const foot = tintedOrb(body, n);
+    foot.position.set(k * 0.25, -0.531, 0.027);
+    foot.scale.set(0.149, 0.126, 0.189);
     feet.push(foot);
   }
   const bloom = flower(head, 0, 0.61, 0.026, 0.136, '#fff7ec');
-  const col = colors.map((c, i) =>
-    [
-      c,
-      ['#329a2c', '#d93622', '#f9940b', '#04a68a', '#1c81dc', '#8c50d2'][i],
-      ['#247420', '#a83218', '#d97504', '#0c7669', '#16519e', '#633893'][i]
-    ].map(paint)
-  );
+  const col = toys;
   let last = -1,
     yaw = 0,
     lean = 0,
@@ -363,6 +444,10 @@ export function sprout(g: Parent, hero = false) {
       feet.forEach((a) => (a.material = m[2]));
     }
     bloom.visible = win;
+    const blink = (t + Math.abs(p.id) * 0.892) % 4.7;
+    for (const eye of eyes)
+      eye.scale.y =
+        0.067 * (1 - 0.91 * Math.exp(-(((blink - 2.4) / 0.068) ** 2)));
     const moving = Math.min(1, Math.hypot(p.vx, p.vs) / 7),
       air = p.ground < 0,
       run = air ? 0 : moving,
@@ -400,7 +485,15 @@ export function sprout(g: Parent, hero = false) {
     for (let j = 0; j < 2; j++) {
       const k = j * 2 - 1;
       leaves[j].rotation.z =
-        k * (p.flying ? 0.06 : 0.42 + Math.sin(t * 3.4) * 0.048);
+        k *
+        (p.flying
+          ? 0.06
+          : 0.423 +
+            Math.sin(t * 3.4) * 0.039 -
+            0.45 * stretch +
+            0.072 * run * Math.sin(cycle - 1.2));
+      leaves[j].rotation.x =
+        -0.15 + 0.12 * Math.sin(t * 2.9 + j * 0.8) + run * wave * 0.19;
       feet[j].position.z = 0.035 + k * (wave * 0.27 + (air ? 0.15 : 0));
       feet[j].position.y = -0.531 + Math.max(0, k * wave * 0.185);
       feet[j].rotation.x = k * wave * 0.95;

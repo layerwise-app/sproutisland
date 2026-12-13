@@ -1,3 +1,4 @@
+import type { Quality } from './resolution.ts';
 import { type Input, type Snapshot } from './sim.ts';
 import { soundBank, type Cue } from './audio.ts';
 type Reply = Snapshot & {
@@ -32,7 +33,7 @@ export function client(
     }).then((r) => r.json() as Promise<Reply>);
   const api = {
     color: 0,
-    quality: true,
+    quality: 'high' as Quality,
     mute: false,
     en: false,
     id: 0,

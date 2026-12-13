@@ -1,3 +1,5 @@
+import { runnerName } from '~/game/names';
+import type { Quality } from '~/game/resolution';
 import '@fontsource/fredoka/latin-600.css';
 import { createFileRoute } from '@tanstack/react-router';
 import { seo } from '~/utils/seo';
@@ -145,7 +147,7 @@ function Game() {
   const names = en ? enNames : zhNames;
   const l = (zh: string, english: string) => (en ? english : zh);
   const displayName = (p?: { id: number; name: string }) =>
-    p && p.id < 0 ? l('小芽 ', 'Sprout ') + Math.abs(p.id) : p?.name;
+    p && runnerName(p, en);
 
   const ref = useRef<HTMLCanvasElement>(null);
   const [f, state] = useState<Snapshot | null>(null),
@@ -156,7 +158,8 @@ function Game() {
     [name, edit] = useState(names[0]),
     [color, pick] = useState(0),
     [mute, toggle] = useState(false),
-    [quality, setQuality] = useState(true);
+    [quality, setQuality] = useState<Quality>('high'),
+    [resolution, setResolution] = useState('');
   const [api] = useState(() => client(state, notify));
   function switchLang(value: boolean) {
     const i = names.indexOf(name);
@@ -171,6 +174,9 @@ function Game() {
     pick(i);
   }
   useEffect(() => {
+    const pref = localStorage.getItem('sprout.graphics');
+    if (pref === 'performance' || pref === 'ultra')
+      setQuality((api.quality = pref));
     const selected = localStorage.getItem('sprout.language');
     switchLang(
       selected ? selected === 'en' : navigator.language.startsWith('en')
@@ -185,6 +191,20 @@ function Game() {
       change(q);
       show('join');
     }
+    const canvas = ref.current!;
+    const observer = new MutationObserver(() =>
+      setResolution(
+        canvas.width +
+          ' × ' +
+          canvas.height +
+          ' · ' +
+          (canvas.dataset.backend ?? '')
+      )
+    );
+    observer.observe(canvas, {
+      attributes: true,
+      attributeFilter: ['width', 'height', 'data-backend']
+    });
     let stop: (() => void) | undefined,
       active = true;
     import('~/game/view')
@@ -204,6 +224,7 @@ function Game() {
       });
     return () => {
       active = false;
+      observer.disconnect();
       stop?.();
       api.audio.dispose();
       api.leave(false);
@@ -651,16 +672,34 @@ function Game() {
                     'Land at the yellow flags. Jump the windmill gap or ride the fan to the teal ring. In the final, jump the bar. Red X falls first, then orange stripes.'
                   )}
                 </p>
-                <button
-                  className="cta blue"
-                  onClick={() => {
-                    setQuality(!quality);
-                    api.quality = !quality;
-                  }}
+                <div className="resolution">
+                  <span>{l('画质', 'Graphics')}</span>
+                  <output>{resolution}</output>
+                </div>
+                <div
+                  className="levels"
+                  role="group"
+                  aria-label={l('画质', 'Graphics')}
                 >
-                  {l('画质', 'Graphics')} ·{' '}
-                  {quality ? l('精细', 'High') : l('流畅', 'Performance')}
-                </button>
+                  {(['performance', 'high', 'ultra'] as const).map(
+                    (value, i) => (
+                      <button
+                        key={value}
+                        aria-pressed={quality === value}
+                        onClick={() => {
+                          setQuality((api.quality = value));
+                          localStorage.setItem('sprout.graphics', value);
+                        }}
+                      >
+                        {
+                          (en
+                            ? ['Smooth', 'High', 'Ultra']
+                            : ['流畅', '高清', '超清'])[i]
+                        }
+                      </button>
+                    )
+                  )}
+                </div>
               </>
             )}
           </section>

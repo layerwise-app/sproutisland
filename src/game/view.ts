@@ -1,3 +1,5 @@
+import { ao } from 'three/addons/tsl/display/GTAONode.js';
+import { renderScale } from './resolution.ts';
 import { cloudCourse } from './clouds.ts';
 import { orchard, bloom } from './stages.ts';
 import { T, group, blob, sprout, ring, ball } from './art.ts';
@@ -32,20 +34,61 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
   canvas.dataset.backend =
     'isWebGPUBackend' in renderer.backend ? 'WebGPU' : 'WebGL2';
   console.info('Sprout Island', canvas.dataset.backend);
-  renderer.shadowMap.enabled = opts.quality;
+  renderer.shadowMap.enabled = opts.quality !== 'performance';
   renderer.shadowMap.type = T.PCFShadowMap;
   const camera = new T.PerspectiveCamera(40, 1, 0.055, 210),
     scene = new T.Scene();
-  const sun = new T.DirectionalLight('#fff2d7', 2.17);
+  // Use the resolved scene depth, without a second draw of the island.
+  const gpu = 'isWebGPUBackend' in renderer.backend;
+  const { pass, vec4, mix, screenUV, smoothstep } = T.TSL;
+  function ambientPipeline() {
+    const scenePass = pass(scene, camera);
+    const frame = scenePass.getTextureNode('output');
+    // Three r187 supports null for normals reconstructed from depth.
+    // @ts-expect-error The bundled typings omit the nullable overload.
+    const contact = ao(scenePass.getTextureNode('depth'), null, camera);
+    contact.resolutionScale = 0.45;
+    contact.samples.value = 8;
+    contact.radius.value = 0.46;
+    contact.thickness.value = 0.72;
+    // Filter only the low-resolution shadow estimate. Keep the colour
+    // pass at native resolution, including leaf silhouettes and the eyes.
+    const mask = contact.getTextureNode();
+    const sample = (x: number, y: number) =>
+      mask.sample(screenUV.add(T.TSL.vec2(x, y).div(T.TSL.screenSize))).r;
+    const occlusion = mask.r
+      .mul(4)
+      .add(sample(1.7, 1.7))
+      .add(sample(-1.7, 1.7))
+      .add(sample(1.7, -1.7))
+      .add(sample(-1.7, -1.7))
+      .mul(0.125);
+    const corners = smoothstep(0.26, 0.78, screenUV.sub(0.5).length());
+    const light = mix(0.37, 1, occlusion).mul(corners.mul(-0.098).add(1.04));
+    const pipeline = new T.RenderPipeline(
+      renderer,
+      vec4(frame.rgb.mul(light), frame.a)
+    );
+    return {
+      pipeline,
+      dispose() {
+        pipeline.dispose();
+        contact.dispose();
+        scenePass.dispose();
+      }
+    };
+  }
+  let ambient: ReturnType<typeof ambientPipeline> | undefined;
+  const sun = new T.DirectionalLight('#fff2d7', 2.52);
   sun.castShadow = true;
-  sun.shadow.mapSize.setScalar(1536);
-  sun.shadow.normalBias = 0.019;
+  sun.shadow.mapSize.setScalar(2048);
+  sun.shadow.normalBias = 0.012;
   sun.shadow.bias = -0.00032;
-  sun.shadow.radius = 3.6;
-  const fill = new T.DirectionalLight('#fff9d9', 1.52);
-  fill.position.set(2, 4, -5);
+  sun.shadow.radius = 3.1;
+  const fill = new T.DirectionalLight('#fffbdf', 2.05);
+  fill.position.set(2.6, 1.6, -5);
   scene.add(
-    new T.HemisphereLight('#fffcff', '#ffe4ec', 1.6),
+    new T.HemisphereLight('#e3eeff', '#ffe9e3', 1.48),
     sun,
     sun.target,
     fill
@@ -72,14 +115,21 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
   const shadows = sun.shadow.camera;
   function reset(next: number) {
     stage.traverse((a) => {
+      if (a instanceof T.Sprite) {
+        a.material.map?.dispose();
+        a.material.dispose();
+      }
       if (a instanceof T.InstancedMesh) a.dispose();
       if (a instanceof T.Mesh) {
         if (
           a.material.transparent ||
-          (a.material.vertexColors && !a.material.map)
+          a.material.isNodeMaterial ||
+          (a.material.vertexColors &&
+            !a.material.map &&
+            !a.geometry.userData.shared)
         )
           a.material.dispose();
-        if (a.geometry.getAttribute('color')) a.geometry.dispose();
+        if (!a.geometry.userData.shared) a.geometry.dispose();
       }
     });
     if (scene.background instanceof T.Texture) scene.background.dispose();
@@ -105,14 +155,18 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
     });
     shadows.updateProjectionMatrix();
     if (!mode) {
-      const { hero, ocean } = home(stage, aspect, opts.quality);
+      const { hero, ocean } = home(
+        stage,
+        aspect,
+        opts.quality !== 'performance'
+      );
       const mascot = sprout(hero, true);
-      angle = -0.19;
+      angle = -0.105;
       mascot.root.scale.setScalar(small ? 0.76 : 1.15);
       camera.fov = 39;
       camera.position.set(0, small ? 1.38 : 1.95, 5.72);
       camera.rotation.set(small ? -0.223 : -0.174, 0, 0);
-      sun.position.set(-5, 9, 5);
+      sun.position.set(-5, 8, 5.5);
       sun.target.position.set(0, 0, 0);
       update = (t, dt) => {
         ocean(t);
@@ -122,12 +176,12 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
     } else {
       const step =
         mode === 2
-          ? orchard(stage, opts.quality)
+          ? orchard(stage, opts.quality !== 'performance')
           : mode === 4
             ? bloom(stage)
             : mode === 3
               ? cloudCourse(stage)
-              : lagoon(stage, opts.quality);
+              : lagoon(stage, opts.quality !== 'performance');
       const actors = new Map<number, ReturnType<typeof actor>>();
       function actor(p: Player) {
         const model = sprout(stage),
@@ -163,11 +217,14 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
       let latest: World | undefined,
         projected: World | undefined,
         since = 0;
-      const dust = Array.from({ length: opts.quality ? 42 : 12 }, () => ({
-        m: ball(stage, '!#fffbdc', 0, 0, 0, 0.05),
-        v: new T.Vector3(),
-        life: 0
-      }));
+      const dust = Array.from(
+        { length: opts.quality !== 'performance' ? 42 : 12 },
+        () => ({
+          m: ball(stage, '!#fffbdc', 0, 0, 0, 0.05),
+          v: new T.Vector3(),
+          life: 0
+        })
+      );
       let idx = 0,
         walk = 0,
         passed = false;
@@ -470,7 +527,7 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
         if (w.phase === 'ready' || w.phase === 'run') {
           camera.updateMatrixWorld();
           const ndc = eye.copy(pos);
-          ndc.y += 1.91;
+          ndc.y += mode === 2 ? 1.78 : 1.91;
           ndc.project(camera);
           const self = watch === me;
           const p = display.people.find((a) => a.id === watch.id);
@@ -571,27 +628,41 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
       w = opts.frame?.w;
     const next = w && w.phase !== 'lobby' ? w.round : 0;
     if (!height || !width) return;
+    const scale = renderScale(
+      width,
+      height,
+      window.devicePixelRatio,
+      opts.quality
+    );
     if (
       aspect !== width / height ||
-      renderer.domElement.width !==
-        Math.floor(width * renderer.getPixelRatio()) ||
+      canvas.width !== Math.floor(width * scale) ||
+      canvas.height !== Math.floor(height * scale) ||
       mode !== next ||
-      renderer.shadowMap.enabled !== opts.quality
+      renderer.shadowMap.enabled !== (opts.quality !== 'performance')
     ) {
-      renderer.shadowMap.enabled = opts.quality;
-      renderer.setPixelRatio(
-        Math.min(devicePixelRatio, opts.quality ? (next ? 1.35 : 1.75) : 1)
-      );
+      renderer.shadowMap.enabled = opts.quality !== 'performance';
+      renderer.setPixelRatio(scale);
       renderer.setSize(width, height, false);
       aspect = camera.aspect = width / height;
       reset(next);
     }
     update(now * 0.001, dt, w);
-    renderer.render(scene, camera);
+    if (gpu && opts.quality !== 'performance') {
+      ambient ??= ambientPipeline();
+      ambient.pipeline.render();
+    } else {
+      if (ambient) {
+        ambient.dispose();
+        ambient = undefined;
+      }
+      renderer.render(scene, camera);
+    }
   }
   renderer.setAnimationLoop(render);
   return () => {
     renderer.setAnimationLoop(null);
+    ambient?.dispose();
     renderer.dispose();
     window.removeEventListener('keydown', down);
     window.removeEventListener('keyup', up);

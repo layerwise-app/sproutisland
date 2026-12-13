@@ -1,3 +1,4 @@
+import { fillBots } from '../src/game/names.ts';
 import { WebSocketServer, WebSocket } from 'ws';
 import { randomInt, randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
@@ -35,8 +36,7 @@ function start(r: Room) {
   r.w.people = Array.from(r.members.values(), (m) =>
     player(m.id, m.name, m.color)
   );
-  for (let n = r.w.people.length; n < 16; n++)
-    r.w.people.push(player(-n - 1, '小芽 ' + (n + 1), (n + 2) % 6, true));
+  fillBots(r.w.people);
   nextRound(r.w, 1);
 }
 function snapshot(r: Room) {
