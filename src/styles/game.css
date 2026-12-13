@@ -125,10 +125,13 @@
   justify-content: space-between;
 }
 .swatches {
-  margin: 4% 1% 8%;
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: clamp(7px, 1vh, 13px) 3%;
+  margin: 4% 1% 6%;
 }
 .swatches button {
-  width: 12%;
+  width: 100%;
   aspect-ratio: 1;
   border-radius: 100%;
   box-shadow:
@@ -595,4 +598,48 @@ button.blue {
 .duel-score i,
 .duel-score strong {
   flex: none;
+}
+
+.swatches button svg {
+  width: 70%;
+  height: 70%;
+  stroke: #13334c;
+  filter: drop-shadow(0 1px 1px white);
+}
+.nameplates {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+}
+.nameplates span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  white-space: nowrap;
+  gap: 5px;
+  line-height: 1;
+  color: #fff;
+  background: #09334cd9;
+  border: 1px solid #ffffff89;
+  box-shadow: 0 1px 3px #06395138;
+  border-radius: 15px;
+  will-change: transform;
+}
+.nameplates span[hidden] {
+  display: none;
+}
+.nameplates i {
+  width: 0.7em;
+  height: 0.7em;
+  border-radius: 50%;
+  border: 1px solid #fff9;
+}
+.runner-pin {
+  white-space: nowrap;
 }

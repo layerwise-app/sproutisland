@@ -21,6 +21,7 @@ export function client(
     requestStart = false,
     room = '',
     key = '';
+  let expedite: (() => void) | undefined;
   const audio = soundBank();
   const standalone = import.meta.env.VITE_GAME_WS;
   const http = (data: string) =>
@@ -61,6 +62,7 @@ export function client(
       if (standalone && ws?.readyState === 1)
         ws.send(JSON.stringify({ ...i, type: 'i' }));
       api.queue.push(i);
+      if (i.j || i.d) expedite?.();
       if (api.queue.length > (standalone ? 12 : 32)) api.queue.shift();
     },
     leave(explicit = true) {
@@ -68,6 +70,7 @@ export function client(
       clearTimeout(again);
       clearTimeout(pulse);
       clearTimeout(timeout);
+      expedite = undefined;
       if (explicit) {
         api.send('leave');
         history.replaceState(null, '', location.pathname);
@@ -90,6 +93,7 @@ export function client(
       const hello = { type: 'join', code, name, color: api.color, token };
       let inflight = 0,
         revision = 0,
+        saveSeat = false,
         failures = 0,
         useHttp = false,
         attempted = false,
@@ -149,6 +153,9 @@ export function client(
         clearTimeout(pulse);
         pulse = window.setTimeout(exchange, delay);
       }
+      expedite = () => {
+        if (useHttp && gen === generation) schedule(0);
+      };
       function exchange() {
         pulse = 0;
         if (gen !== generation) return;
@@ -217,15 +224,24 @@ export function client(
           api.busy = false;
           seq = msg.applied ?? 0;
           api.queue = [];
-          sessionStorage.setItem(
-            'sprout',
-            JSON.stringify({ code, token, name, color: api.color })
-          );
+          saveSeat = true;
           const url = new URL(location.href);
           url.searchParams.set('room', code);
           history.replaceState(null, '', url);
           notify('');
           if (!msg.w) return;
+        }
+        if (saveSeat) {
+          const seat = msg.seats.find((s) => s.id === api.id);
+          if (seat) {
+            name = seat.name;
+            api.color = seat.color;
+            sessionStorage.setItem(
+              'sprout',
+              JSON.stringify({ code, token, name, color: seat.color })
+            );
+            saveSeat = false;
+          }
         }
         const frame: Snapshot = {
           code: msg.code,

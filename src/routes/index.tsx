@@ -1,4 +1,4 @@
-import { runnerName } from '~/game/names';
+import { runnerName, nickname, drawNickname } from '~/game/names';
 import type { Quality } from '~/game/resolution';
 import '@fontsource/fredoka/latin-600.css';
 import { createFileRoute } from '@tanstack/react-router';
@@ -120,31 +120,9 @@ const goals = [
   '踩准移动鼓面，在金鼓上起跳，按住空格滑翔！',
   '跳过扫杆，躲开红叉！剩两人进入三局两胜。'
 ];
-const zhNames = [
-  '青柠小芽',
-  '珊瑚橘',
-  '奶油布丁',
-  '薄荷汽水',
-  '海盐小鱼',
-  '葡萄团子',
-  '小小椰子',
-  '橘子船长',
-  '海风泡泡'
-];
-const enNames = [
-  'Lime Sprout',
-  'Clementine',
-  'Pudding',
-  'Mint Soda',
-  'Sea Salt',
-  'Grape Jelly',
-  'Coconut',
-  'Captain O',
-  'Bubbles'
-];
 function Game() {
   const [en, english] = useState(false);
-  const names = en ? enNames : zhNames;
+  const nickSeed = useRef(-1);
   const l = (zh: string, english: string) => (en ? english : zh);
   const displayName = (p?: { id: number; name: string }) =>
     p && runnerName(p, en);
@@ -155,15 +133,14 @@ function Game() {
     [error, fail] = useState(''),
     [modal, show] = useState(''),
     [code, change] = useState(''),
-    [name, edit] = useState(names[0]),
+    [name, edit] = useState(''),
     [color, pick] = useState(0),
     [mute, toggle] = useState(false),
     [quality, setQuality] = useState<Quality>('high'),
     [resolution, setResolution] = useState('');
   const [api] = useState(() => client(state, notify));
   function switchLang(value: boolean) {
-    const i = names.indexOf(name);
-    if (i >= 0 && !f) edit((value ? enNames : zhNames)[i]);
+    if (!f && nickSeed.current >= 0) edit(nickname(value, nickSeed.current));
     api.en = value;
     english(value);
     document.documentElement.lang = value ? 'en' : 'zh-CN';
@@ -177,6 +154,8 @@ function Game() {
     const pref = localStorage.getItem('sprout.graphics');
     if (pref === 'performance' || pref === 'ultra')
       setQuality((api.quality = pref));
+    nickSeed.current = drawNickname();
+    select(Math.floor(Math.random() * colors.length));
     const selected = localStorage.getItem('sprout.language');
     switchLang(
       selected ? selected === 'en' : navigator.language.startsWith('en')
@@ -184,6 +163,7 @@ function Game() {
     const q = new URLSearchParams(location.search).get('room');
     const saved = JSON.parse(sessionStorage.getItem('sprout') || 'null');
     if (q && saved?.code === q) {
+      nickSeed.current = -1;
       select(saved.color);
       edit(saved.name);
       api.join(saved.name, q, saved.token);
@@ -236,7 +216,17 @@ function Game() {
     return () => clearTimeout(timer);
   }, [note]);
   useEffect(() => {
-    if (f) show('');
+    if (f) {
+      show('');
+      const self = f.seats.find((m) => m.id === api.id);
+      if (self) {
+        if (self.name !== name) {
+          edit(self.name);
+          nickSeed.current = -1;
+        }
+        select(self.color);
+      }
+    }
   }, [!!f]);
   const w = f?.w,
     home = !w || w.phase === 'lobby',
@@ -270,7 +260,10 @@ function Game() {
       .catch(() => notify(invite));
   }
   function join(c = '') {
-    api.join(name.trim() || names[color], c.toUpperCase().trim());
+    api.join(
+      name.trim() || nickname(en, drawNickname()),
+      c.toUpperCase().trim()
+    );
   }
   const swatches = (
     <div className="swatches">
@@ -279,8 +272,42 @@ function Game() {
           key={i}
           title={
             (en
-              ? ['Lime', 'Coral', 'Butter yellow', 'Mint', 'Sky blue', 'Lilac']
-              : ['青柠绿', '珊瑚橙', '奶黄', '薄荷', '天蓝', '淡紫'])[i]
+              ? [
+                  'Lime',
+                  'Coral',
+                  'Butter yellow',
+                  'Mint',
+                  'Sky blue',
+                  'Lilac',
+                  'Rose',
+                  'Tangerine',
+                  'Pearl',
+                  'Cobalt',
+                  'Pine',
+                  'Ruby',
+                  'Violet',
+                  'Cocoa',
+                  'Cyan',
+                  'Slate'
+                ]
+              : [
+                  '青柠绿',
+                  '珊瑚橙',
+                  '奶黄',
+                  '薄荷',
+                  '天蓝',
+                  '淡紫',
+                  '玫红',
+                  '橘黄',
+                  '珍珠白',
+                  '宝蓝',
+                  '松绿',
+                  '红宝石',
+                  '紫罗兰',
+                  '可可',
+                  '湖蓝',
+                  '石板灰'
+                ])[i]
           }
           className={color === i ? 'chosen' : ''}
           style={{ backgroundColor: c }}
@@ -311,6 +338,7 @@ function Game() {
         ref={ref}
         aria-label={l('萌芽岛 3D 场景', 'Sprout Island 3D scene')}
       />
+      <div className="nameplates" aria-hidden="true" />
       <div className="runner-pin" aria-hidden="true" hidden />
       <aside>
         {home && (
@@ -373,21 +401,18 @@ function Game() {
                     id="nickname"
                     maxLength={12}
                     value={name}
-                    onChange={(e) => edit(e.target.value)}
+                    onChange={(e) => {
+                      nickSeed.current = -1;
+                      edit(e.target.value);
+                    }}
                     placeholder={l('输入昵称', 'Enter name')}
                   />
                   <button
                     title={l('随机昵称', 'Random nickname')}
-                    onClick={() =>
-                      edit(
-                        names[
-                          (Math.max(0, names.indexOf(name)) +
-                            1 +
-                            Math.floor(Math.random() * (names.length - 1))) %
-                            names.length
-                        ]
-                      )
-                    }
+                    onClick={() => {
+                      nickSeed.current = drawNickname(nickSeed.current);
+                      edit(nickname(en, nickSeed.current));
+                    }}
                   >
                     <Dices />
                   </button>
@@ -709,7 +734,10 @@ function Game() {
                   <input
                     value={name}
                     maxLength={12}
-                    onChange={(e) => edit(e.target.value)}
+                    onChange={(e) => {
+                      nickSeed.current = -1;
+                      edit(e.target.value);
+                    }}
                   />
                 </div>
                 {swatches}

@@ -1,4 +1,4 @@
-import { fillBots } from '../src/game/names.ts';
+import { assignSeat, fillBots } from '../src/game/names.ts';
 import { WebSocketServer, WebSocket } from 'ws';
 import { randomInt, randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
@@ -120,10 +120,7 @@ export function attach(server: Server) {
           m = {
             id: ++r.index,
             token: randomUUID(),
-            name: String(msg.name || '方块芽')
-              .trim()
-              .slice(0, 12),
-            color: clamp(Number(msg.color) | 0, 0, 5),
+            ...assignSeat(r.members.values(), msg),
             input: idle(),
             online: true,
             socket: ws,

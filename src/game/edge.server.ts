@@ -1,4 +1,4 @@
-import { fillBots } from './names.ts';
+import { assignSeat, fillBots } from './names.ts';
 import { and, eq, lt, sql } from 'drizzle-orm';
 import { db } from '~/db';
 import { raceRooms as rooms } from '~/db/schema';
@@ -52,15 +52,11 @@ function readMove(item: Inbox[string], applied: number) {
 }
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const lifetime = 1000 * 60 * 30;
-function member(msg: Packet, id: number): Member {
+function member(msg: Packet, id: number, others: Member[] = []): Member {
   return {
     id,
     token: crypto.randomUUID(),
-    name:
-      typeof msg.name === 'string' && msg.name.trim()
-        ? msg.name.trim().slice(0, 12)
-        : 'Sprout',
-    color: clamp(Number(msg.color) | 0, 0, 5),
+    ...assignSeat(others, msg),
     seen: Date.now(),
     online: true,
     applied: 0,
@@ -215,7 +211,7 @@ export async function exchange(msg: Packet) {
       if (!room.members.length) return { error: 'missing' };
       if (!m) {
         if (room.members.length >= 16) return { error: 'full' };
-        m = member(msg, ++room.index);
+        m = member(msg, ++room.index, room.members);
         room.members.push(m);
       } else {
         m.seen = clock;

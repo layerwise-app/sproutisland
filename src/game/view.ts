@@ -1,3 +1,6 @@
+import { prediction } from './prediction.ts';
+import { nameplates } from './labels.ts';
+import { runnerName } from './names.ts';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { renderScale } from './resolution.ts';
 import { cloudCourse } from './clouds.ts';
@@ -16,7 +19,6 @@ import {
   secondSweep,
   launchDrum,
   player,
-  tick,
   idle,
   surface,
   fruit,
@@ -31,6 +33,11 @@ import type { Client } from './client.ts';
 export async function mount(canvas: HTMLCanvasElement, opts: Client) {
   const stats = new URLSearchParams(location.search).has('stats');
   const pin = canvas.parentElement!.querySelector<HTMLElement>('.runner-pin')!;
+  const names = nameplates(
+    canvas.parentElement!.querySelector<HTMLElement>('.nameplates')!
+  );
+  let width = 0,
+    height = 0;
   const renderer = new T.WebGPURenderer({
     canvas,
     antialias: true,
@@ -142,6 +149,7 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
     stage.removeFromParent();
     stage = group(scene);
     mode = next;
+    names.clear();
     pin.hidden = true;
     angle = pitch = 0;
     lastId = 0;
@@ -214,15 +222,24 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
         ring(marker, '!#fffcea', 0, 0.048, 0, 0.83, 0.041);
         marker.visible = false;
         model.root.position.set(p.x, p.y, -p.s);
-        return { ...model, shadow, bubble, marker, prev: p };
+        return {
+          ...model,
+          shadow,
+          bubble,
+          marker,
+          prev: { ...p },
+          coastStart: -1,
+          finishS: 0
+        };
       }
       camera.fov = mode === 4 ? (small ? 65 : 53) : small ? 69 : 54;
       const anchor = new T.Vector3(),
         goal = new T.Vector3(),
         eye = new T.Vector3();
       let latest: World | undefined,
-        projected: World | undefined,
+        finishedAt = Infinity,
         since = 0;
+      const project = prediction(opts.id);
       const dust = Array.from(
         { length: opts.quality !== 'performance' ? 42 : 12 },
         () => ({
@@ -237,10 +254,11 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
       update = (t, dt, w) => {
         if (!w) return;
         const me = w.people.find((p) => p.id === opts.id);
+        if (me?.rank && finishedAt === Infinity) finishedAt = t;
         const watch =
           w.phase === 'end'
             ? w.people.find((p) => p.id === w.winner)
-            : me && !me.out && !me.rank
+            : me && !me.out && (!me.rank || t - finishedAt < 0.55)
               ? me
               : (w.people.find(
                   (p) => p.id === opts.watch && !p.out && !p.rank
@@ -299,7 +317,7 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
         latest = w;
 
         acc += dt;
-        let sent = false;
+
         while (acc >= C.dt) {
           if (w.phase === 'run' && me && !me.out && !me.rank) {
             const f = Number(keys.has('KeyW')) - Number(keys.has('KeyS')),
@@ -308,7 +326,6 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
             input.s = f * Math.cos(angle) - x * Math.sin(angle);
             input.g = keys.has('Space');
             opts.input(input);
-            sent = true;
           }
           input.j = input.d = false;
           acc -= C.dt;
@@ -317,33 +334,11 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
         // world immutable, and leave all results to the authoritative snapshot.
         since = fresh || w.phase !== 'run' ? 0 : Math.min(0.32, since + dt);
         const playing = me && !me.rank && !me.out;
-        const steps = playing ? opts.queue.length : Math.round(since / C.dt);
-        if (w.phase !== 'run' || !steps) projected = undefined;
-        else if (
-          fresh ||
-          sent ||
-          !projected ||
-          (!playing && projected.t + C.dt * 0.5 < w.t + since)
-        ) {
-          projected = structuredClone(w);
-          const directions = new Map(
-            projected.people
-              .filter((p) => !p.bot && p.id !== opts.id)
-              .map((p) => [
-                p.id,
-                { ...idle(), x: p.vx / C.speed, s: p.vs / C.speed }
-              ])
-          );
-          for (let k = 0; k < steps; k++) {
-            if (playing) directions.set(opts.id, { ...opts.queue[k] });
-            tick(projected, directions);
-            if (projected.phase !== 'run') {
-              projected = undefined;
-              break;
-            }
-          }
-        }
-        const display = projected ?? w;
+        const display = project(
+          w,
+          playing ? opts.queue : [],
+          playing ? 0 : since
+        );
         if (stats && me)
           canvas.dataset.runner = JSON.stringify({
             r: w.round,
@@ -367,15 +362,22 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
           if (server.out && w.phase !== 'score') continue;
           const self = server === me,
             predicted = display.people.find((p) => p.id === server.id),
-            p =
-              predicted && !predicted.out && !predicted.rank
-                ? predicted
-                : server;
+            p = predicted ?? server;
           if (!actors.has(p.id)) actors.set(p.id, actor(p));
           const a = actors.get(p.id)!,
             pos = a.root.position;
           a.root.visible = true;
           goal.set(p.x, p.y, -p.s);
+          if (p.rank && mode !== 4 && w.phase === 'run') {
+            // Carry momentum into the run-out area before switching cameras.
+            if (a.coastStart < 0) {
+              a.coastStart = t;
+              a.finishS = p.s;
+            }
+            const u = clamp((t - a.coastStart) / 0.48, 0, 1);
+            goal.z = -a.finishS - 1.48 * (1 - (1 - u) ** 3);
+            if (mode === 2) goal.y += 0.108 * (-goal.z - p.s);
+          } else a.coastStart = -1;
           if (p.respawn && mode === 1) {
             const u = 1 - p.respawn / 0.82,
               back = u * u * (3 - 2 * u);
@@ -481,7 +483,7 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
               );
             }
           }
-          a.prev = p;
+          Object.assign(a.prev, p);
         }
         dust.forEach((d) => {
           d.life -= dt;
@@ -492,9 +494,18 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
             d.m.scale.setScalar(d.life * 0.32);
           }
         });
-        pin.hidden = true;
-        if (!watch) return;
+        if (!watch || (w.phase !== 'ready' && w.phase !== 'run')) {
+          if (!pin.hidden) {
+            pin.hidden = true;
+            names.clear();
+          }
+          if (!watch) return;
+        }
         const pos = actors.get(watch.id)!.root.position;
+        if (stats) {
+          canvas.dataset.drawn = String(-pos.z);
+          canvas.dataset.queued = String(opts.queue.length);
+        }
         goal.set(
           pos.x,
           mode === 2
@@ -584,23 +595,33 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
                 Math.abs(pulse(display) - Math.hypot(p.x, p.s) + 1.05) <
                   1.16)) &&
             p.ground >= 0;
-          const label = self
-            ? opts.en
-              ? 'YOU'
-              : '你'
-            : opts.en
-              ? 'WATCHING'
-              : '观战';
+          const label =
+            (self ? (opts.en ? 'YOU' : '你') : opts.en ? 'WATCHING' : '观战') +
+            ' · ' +
+            runnerName(watch, opts.en);
           if (pin.textContent !== label) pin.textContent = label;
-          pin.hidden = false;
+          if (pin.hidden) pin.hidden = false;
           pin.classList.toggle('watching', !self);
           pin.classList.toggle('danger', !!danger);
+          const x = ((ndc.x + 1) * width) / 2,
+            y = Math.max(75, ((1 - ndc.y) * height) / 2 - 9);
           pin.style.transform =
-            'translate3d(' +
-            ((ndc.x + 1) * canvas.clientWidth) / 2 +
-            'px,' +
-            Math.max(75, ((1 - ndc.y) * canvas.clientHeight) / 2 - 9) +
-            'px,0) translate(-50%,-100%)';
+            'translate3d(' + x + 'px,' + y + 'px,0) translate(-50%,-100%)';
+          names.draw(
+            w.people,
+            actors,
+            watch,
+            opts.en,
+            camera,
+            width,
+            height,
+            mode !== 4 || w.duel,
+            {
+              x,
+              y: y - 13,
+              half: Math.max(65, label.length * 8)
+            }
+          );
           if (stats) canvas.dataset.yaw = String(angle);
         }
         if (w.phase === 'end') {
@@ -616,7 +637,9 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
     camera.updateProjectionMatrix();
   }
   function down(e: KeyboardEvent) {
-    if (e.repeat || !mode) return;
+    if (!mode) return;
+    if (e.code === 'Space' && opts.frame?.w.phase === 'run') e.preventDefault();
+    if (e.repeat) return;
     opts.audio.unlock();
     keys.add(e.code);
     if (e.code === 'Space') {
@@ -670,9 +693,9 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
       frames = 0;
     }
     frames++;
-    const width = canvas.clientWidth,
-      height = canvas.clientHeight,
-      w = opts.frame?.w;
+    width = canvas.clientWidth;
+    height = canvas.clientHeight;
+    const w = opts.frame?.w;
     const next = w && w.phase !== 'lobby' ? w.round : 0;
     if (!height || !width) return;
     const scale = renderScale(
@@ -695,7 +718,10 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
       reset(next);
     }
     update(now * 0.001, dt, w);
-    if (gpu && opts.quality !== 'performance') {
+    if (
+      gpu &&
+      (opts.quality === 'ultra' || (!mode && opts.quality === 'high'))
+    ) {
       ambient ??= ambientPipeline();
       ambient.pipeline.render();
     } else {
@@ -705,9 +731,14 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
       }
       renderer.render(scene, camera);
     }
+    if (stats) {
+      canvas.dataset.calls = String(renderer.info.render.drawCalls);
+      canvas.dataset.triangles = String(renderer.info.render.triangles);
+    }
   }
   renderer.setAnimationLoop(render);
   return () => {
+    names.clear();
     renderer.setAnimationLoop(null);
     ambient?.dispose();
     renderer.dispose();

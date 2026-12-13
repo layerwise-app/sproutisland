@@ -4,7 +4,17 @@ export const colors = [
   '#ffdb50',
   '#4de8c0',
   '#52bcff',
-  '#bd92ff'
+  '#bd92ff',
+  '#ff328b',
+  '#ff921a',
+  '#f9faf1',
+  '#4354ed',
+  '#13824b',
+  '#cf2338',
+  '#8b54cc',
+  '#af6e42',
+  '#13c6e4',
+  '#465876'
 ];
 export const C = {
   dt: 1 / 30,
@@ -972,7 +982,7 @@ export function botInput(w: World, p: Player) {
   }
   return go;
 }
-export function tick(w: World, inputs: Map<number, Input>) {
+export function tick(w: World, inputs: Map<number, Input>, preview = false) {
   if (w.phase === 'lobby' || w.phase === 'end') return;
   w.timer -= C.dt;
   if (w.phase === 'score') {
@@ -1010,9 +1020,13 @@ export function tick(w: World, inputs: Map<number, Input>) {
     w.people.forEach((p, j) => {
       for (let k = 0; k < j; k++) collide(p, w.people[k]);
     });
-    if (w.round === 4 && resolveFinal(w, before)) return;
+    if (!preview && w.round === 4 && resolveFinal(w, before)) return;
   }
-  if (w.round !== 4 && (w.timer < 0.001 || w.order.length === quota(w)))
+  if (
+    !preview &&
+    w.round !== 4 &&
+    (w.timer < 0.001 || w.order.length === quota(w))
+  )
     finish(w);
 }
 export type Seat = Pick<Player, 'id' | 'name' | 'color'> & { online: boolean };

@@ -17,7 +17,7 @@ const {
 
 // Build one closed rolling silhouette for each bank of cloud. The large
 // lobes share a lower surface and a soft coloured bounce from the ocean.
-function cumulus(variant: number, base: string) {
+function cumulus(variant: number, base: string, distant: boolean) {
   const rand = randomStream(217 * variant + 246);
   const p = [],
     tint = [],
@@ -29,8 +29,8 @@ function cumulus(variant: number, base: string) {
       0.44 + rand() * 0.31 + (1 - Math.abs(x) / 2) * (0.42 + rand() * 0.83)
     ];
   });
-  const n = 64,
-    m = 18;
+  const n = distant ? 32 : 64,
+    m = distant ? 10 : 18;
   const tintBase = new T.Color(base);
   const sunset = base === '#ffc2c2' || base === '#eaa3d0' || base === '#ffdfce';
   const low = tintBase
@@ -93,12 +93,13 @@ export function cloud(
   y: number,
   z: number,
   r: number,
-  c = '#fffaff'
+  c = '#fffaff',
+  distant = false
 ) {
   const variant = Math.abs(Math.round(7 * x + z)) % 4;
   const cloud = mesh(
     g,
-    geom('puff' + variant + c, () => cumulus(variant, c)),
+    geom('puff' + variant + c + distant, () => cumulus(variant, c, distant)),
     mist,
     x,
     y,

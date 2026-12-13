@@ -89,7 +89,10 @@ async function steer(i, dir) {
 async function drive(i, round) {
   let prev,
     step = 0;
+  const deadline = Date.now() + 135000;
   while (state[i].phase === 'run' && state[i].round === round) {
+    if (Date.now() > deadline)
+      throw new Error('No round transition for player ' + (i + 1));
     let yaw = 0,
       w = state[i],
       p = w.people.find((a) => a.id === i + 1);
@@ -190,6 +193,13 @@ async function play() {
   await Promise.all([open(0), open(1)]);
   await screenshot('front');
   const [a, b] = pages;
+  const initial = await a.locator('#nickname').inputValue();
+  assert(initial);
+  await a
+    .locator(release ? '[title="Random nickname"]' : '[title="随机昵称"]')
+    .click();
+  assert.notEqual(await a.locator('#nickname').inputValue(), initial);
+  await a.locator('.swatches button').nth(1).click();
   await a.getByText(release ? 'Create room' : '创建房间').click();
   const code = await a.locator('.room strong').innerText();
 
@@ -210,6 +220,29 @@ async function play() {
   await until(
     () => state.length === 2 && state.every((w) => w?.phase === 'run')
   );
+  const entrants = state[0].people;
+  assert.equal(new Set(entrants.map((p) => p.color)).size, 16);
+  assert.equal(new Set(entrants.map((p) => p.name)).size, 16);
+  function checkRoster() {
+    for (const w of state)
+      for (const p of w.people) {
+        const original = entrants.find((a) => a.id === p.id);
+        assert.equal(p.name, original.name);
+        assert.equal(p.color, original.color);
+      }
+  }
+  checkRoster();
+  await Promise.all(
+    pages.map((p) =>
+      p.waitForSelector('.nameplates span:visible', { timeout: 3500 })
+    )
+  );
+  console.log(
+    'visible names',
+    await Promise.all(
+      pages.map((p) => p.locator('.nameplates span:visible').count())
+    )
+  );
   const botNames = (w) => w.people.filter((p) => p.bot).map((p) => p.name);
   const roster = botNames(state[0]);
   assert.equal(roster.length, 14);
@@ -219,6 +252,7 @@ async function play() {
   console.log('identical names', roster.join(', '));
   if (release) {
     const start = Promise.all([drive(0, 1), drive(1, 1)]);
+    await screenshot('start');
     await until(
       () =>
         state[0].people.some((p) => p.cp >= 2) || state[0].phase === 'score',
@@ -324,6 +358,7 @@ async function play() {
       state.every((w) => w.phase === 'run' && w.round === r + 1)
     );
     assert.equal(state[0].people.length, n);
+    checkRoster();
     for (const w of state)
       assert(botNames(w).every((name) => roster.includes(name)));
     const driving = Promise.all([drive(0, r + 1), drive(1, r + 1)]);
@@ -401,6 +436,7 @@ async function play() {
   await until(() => state.every((s) => s.phase === 'end'), 120000);
   for (const w of state)
     assert.equal(w.people.find((p) => p.id === w.winner).crowns, 2);
+  checkRoster();
   assert.equal(state[0].winner, state[1].winner);
   console.log('champion', state[1].winner);
   await wait(850);
@@ -408,6 +444,7 @@ async function play() {
   await a.getByText(release ? 'Play again' : '再来一局').click();
   await until(() => state.every((s) => s.phase === 'ready' && s.round === 1));
   assert.equal(state[0].people.filter((p) => !p.bot).length, 2);
+  assert.equal(new Set(state[0].people.map((p) => p.color)).size, 16);
   assert.notDeepEqual(botNames(state[0]), roster);
   assert.deepEqual(botNames(state[1]), botNames(state[0]));
   console.log('rematch', code, 'new roster', botNames(state[0]).join(', '));

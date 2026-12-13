@@ -50,6 +50,9 @@ test(
     }
     const a = await connect();
     const b = await connect(a.who.code);
+    const pair = b.read().seats;
+    assert.equal(new Set(pair.map((p) => p.name)).size, 2);
+    assert.equal(new Set(pair.map((p) => p.color)).size, 2);
     b.send({ type: 'start' });
     await delay(200);
     assert.equal(a.read().w.phase, 'lobby');
@@ -62,6 +65,9 @@ test(
     await a.wait((f) => !f.seats[1].online);
     const back = await connect(a.who.code, b.who.token);
     assert.equal(back.who.id, b.who.id);
+    assert.equal(back.read().seats[1].color, pair[1].color);
+    assert.equal(back.read().seats[1].name, pair[1].name);
+    assert.equal(new Set(back.read().w.people.map((p) => p.color)).size, 16);
     await a.wait((f) => f.w.phase === 'run');
     a.send({ type: 'i', seq: 3, x: -1, s: 0, y: 200, rank: 1, cp: 3 });
     a.send({ type: 'i', seq: 2, x: 1, s: 0 });

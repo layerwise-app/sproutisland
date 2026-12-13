@@ -586,7 +586,8 @@ export function bloom(g: G) {
       -4.63 - rand() * 8,
       Math.sin(a) * r,
       1.8 + rand() * 2.5,
-      ['#ffc2c2', '#eaa3d0', '#ffdfce'][i % 3]
+      ['#ffc2c2', '#eaa3d0', '#ffdfce'][i % 3],
+      r > 18
     );
   }
   ball(fixed, '!#fffaac', -12, 2, -24, 2.18, 2.18, 2.18, 48);
@@ -599,7 +600,8 @@ export function bloom(g: G) {
       -2.5 + rand() * 5,
       Math.sin(a) * 42,
       2.1 + rand() * 2.9,
-      '#ffc2c2'
+      '#ffc2c2',
+      true
     );
     if (i % 7 === 0)
       for (let j = 0; j < 5; j++) {
@@ -668,16 +670,17 @@ export function bloom(g: G) {
     const hinge = group(a, 0, 0, -2.13);
     const m = mesh(hinge, geo, finish[2], 0, -0.557, 0);
     m.rotation.x = -Math.PI / 2;
-    box(hinge, '#d97821', 0, 0, -0.114, 0.5, 0.18, 0.48);
-    cyl(hinge, '#ffbd45', 0, 0.106, -0.108, 0.139, 0.088);
-    ball(hinge, '#ef9927', 0, 0.008, -3.68, 0.026, 0.012, 2.49);
+    const trim = group(hinge);
+    box(trim, '#d97821', 0, 0, -0.114, 0.5, 0.18, 0.48);
+    cyl(trim, '#ffbd45', 0, 0.106, -0.108, 0.139, 0.088);
+    ball(trim, '#ef9927', 0, 0.008, -3.68, 0.026, 0.012, 2.49);
     for (const k of [-1, 1]) {
-      cyl(hinge, '#ff9634', k * 0.26, 0.065, -0.116, 0.086, 0.29).rotation.z =
+      cyl(trim, '#ff9634', k * 0.26, 0.065, -0.116, 0.086, 0.29).rotation.z =
         Math.PI / 2;
-      ball(hinge, '#fff176', k * 0.41, 0.063, -0.116, 0.048, 0.064, 0.064);
+      ball(trim, '#fff176', k * 0.41, 0.063, -0.116, 0.048, 0.064, 0.064);
       for (let j = 0; j < 4; j++)
         ball(
-          hinge,
+          trim,
           '#ffdb67',
           k * (0.84 + j * 0.24),
           0.013,
@@ -687,6 +690,7 @@ export function bloom(g: G) {
           0.123
         );
     }
+    batch(trim, false);
     const cross = group(hinge, 0, 0.039, -5.4),
       lines = group(hinge, 0, 0.038, -5.4);
     for (const k of [-1, 1]) {
@@ -754,6 +758,7 @@ export function bloom(g: G) {
       i % 2 ? '#fffade' : '#ff8d30'
     ).rotation.x = -1.25;
   }
+  batch(stand, false);
   const surge = group(g);
   const front = ring(surge, '!#fffdf9', 0, 0.39, 0, 1, 0.041);
   const edge = ring(surge, '!#19f5ff', 0, 0.27, 0, 1, 0.071);
