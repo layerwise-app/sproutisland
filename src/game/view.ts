@@ -1,7 +1,12 @@
+import { cloudCourse } from './clouds.ts';
 import { orchard, bloom } from './stages.ts';
-import { T, group, blob, sprout, cyl, ball } from './art.ts';
+import { T, group, blob, sprout, ring, ball } from './art.ts';
 import { sky, home, lagoon } from './island.ts';
 import {
+  sweepDistance,
+  turnSpeed,
+  secondSweep,
+  launchDrum,
   player,
   tick,
   idle,
@@ -17,6 +22,7 @@ import {
 import type { Client } from './client.ts';
 export async function mount(canvas: HTMLCanvasElement, opts: Client) {
   const stats = new URLSearchParams(location.search).has('stats');
+  const pin = canvas.parentElement!.querySelector<HTMLElement>('.runner-pin')!;
   const renderer = new T.WebGPURenderer({
     canvas,
     antialias: true,
@@ -48,6 +54,8 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
     input = idle();
   let angle = 0,
     pitch = 0,
+    zoom = 1,
+    desiredZoom = 1,
     drag = false,
     last = 0,
     ly = 0,
@@ -78,12 +86,13 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
     stage.removeFromParent();
     stage = group(scene);
     mode = next;
+    pin.hidden = true;
     angle = pitch = 0;
     lastId = 0;
     acc = 0;
     sky(scene, mode);
-    sun.color.set(mode === 3 ? '#ffcf84' : mode === 2 ? '#ffdbab' : '#fff2d7');
-    fill.color.set(mode === 3 ? '#ff89aa' : '#fff9d9');
+    sun.color.set(mode === 4 ? '#ffcf84' : mode === 2 ? '#ffdbab' : '#fff2d7');
+    fill.color.set(mode === 4 ? '#ff89aa' : '#fff9d9');
     const small = aspect < 1.07;
     const reach = mode ? 15 : 4;
     Object.assign(shadows, {
@@ -114,9 +123,11 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
       const step =
         mode === 2
           ? orchard(stage, opts.quality)
-          : mode === 3
+          : mode === 4
             ? bloom(stage)
-            : lagoon(stage, opts.quality);
+            : mode === 3
+              ? cloudCourse(stage)
+              : lagoon(stage, opts.quality);
       const actors = new Map<number, ReturnType<typeof actor>>();
       function actor(p: Player) {
         const model = sprout(stage),
@@ -138,12 +149,14 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
           22
         );
         ball(bubble, '!#ffffff', 0.5, 0.57, 0.69, 0.14);
-        const marker = cyl(stage, '!#ffffff', 0, 0, 0, 0.012, 0.23, 0.153, 3);
+        const marker = group(stage);
+        ring(marker, '!#074063', 0, 0, 0, 0.83, 0.074);
+        ring(marker, '!#fffcea', 0, 0.048, 0, 0.83, 0.041);
         marker.visible = false;
         model.root.position.set(p.x, p.y, -p.s);
         return { ...model, shadow, bubble, marker, prev: p };
       }
-      camera.fov = small ? 69 : 54;
+      camera.fov = mode === 4 ? (small ? 65 : 53) : small ? 69 : 54;
       const anchor = new T.Vector3(),
         goal = new T.Vector3(),
         eye = new T.Vector3();
@@ -171,6 +184,10 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
                 ) ??
                 w.people.find((p) => !p.out && !p.rank) ??
                 w.people[0]);
+        if (mode === 4 && watch && watch.id !== lastId && w.phase !== 'end') {
+          angle = Math.atan2(-watch.x, -watch.s);
+          pitch = 0;
+        }
         const fresh = w !== latest;
         if (w.phase === 'run' && watch && latest) {
           if (mode === 1) {
@@ -191,8 +208,9 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
               Math.floor((w.t + 0.32) / 2) !== Math.floor((latest.t + 0.32) / 2)
             )
               opts.sound('dive', 0.43, 0.68);
-          } else {
+          } else if (mode === 4) {
             if (w.gust && !latest.gust) opts.sound('wind');
+            if (secondSweep(w) && !secondSweep(latest)) opts.sound('alert');
             if (warning(w)[0] !== warning(latest)[0] && warning(w).length)
               opts.sound('alert', 0.86);
             if (w.dropped.length > latest.dropped.length)
@@ -292,7 +310,7 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
               : mode === 2
                 ? 0.108
                 : 0);
-          if (mode === 3) {
+          if (mode === 4) {
             a.shadow.visible = y > -5;
             a.shadow.rotation.order = 'YXZ';
             a.shadow.rotation.y = (-p.ground * Math.PI) / 6;
@@ -310,9 +328,10 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
             w.gust ? w.dir * -0.54 : 0
           );
           if (server === watch && !p.rank && w.phase !== 'end') {
-            a.marker.visible = true;
-            a.marker.position.copy(pos).y += 1.98 + 0.042 * Math.sin(t * 5);
-            a.marker.rotation.y = 1;
+            a.marker.visible = !p.respawn && p.ground >= 0;
+            a.marker.position.copy(pos).y += 0.044;
+            a.marker.quaternion.copy(a.shadow.quaternion);
+            a.marker.rotateX(Math.PI / 2);
           }
           const bump = p.bumps !== a.prev.bumps,
             land = p.land > 0 && !a.prev.land;
@@ -329,6 +348,8 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
             if (p.jet && !before.jet) opts.sound('wind');
             if ((p.cp && !before.cp) || (p.shortcut && !before.shortcut))
               opts.sound('checkpoint');
+            if (land && mode === 3 && launchDrum(p.ground))
+              opts.sound('count', 0.75, 1.32);
             if (land && mode === 1 && p.ground >= 3 && p.ground <= 6)
               opts.sound('water');
             const speed = Math.hypot(p.vx, p.vs);
@@ -374,6 +395,7 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
             d.m.scale.setScalar(d.life * 0.32);
           }
         });
+        pin.hidden = true;
         if (!watch) return;
         const pos = actors.get(watch.id)!.root.position;
         goal.set(
@@ -425,15 +447,57 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
           }
         }
         if (mode === 3) {
-          const r = Math.max(1.15, (1 / aspect) * 1.23);
-          camera.fov = 50;
-          camera.updateProjectionMatrix();
+          camera.position.y += 0.78;
+          camera.rotation.x -= 0.108;
+        }
+        if (mode === 4) {
+          // Keep the active sprout in the lower centre. The initial view faces the
+          // hub. After that only the pointer changes yaw so WASD stays consistent.
+          zoom += (desiredZoom - zoom) * (1 - Math.exp(-12 * dt));
+          const elevation = clamp(0.705 + pitch * 0.112, 0.43, 1.08);
+          const distance = 7.45 * zoom;
+          const horizontal = distance * Math.cos(elevation);
           camera.position.set(
-            -Math.sin(angle) * 14 * r,
-            (12 + pitch) * r,
-            Math.cos(angle) * 14 * r
+            anchor.x - Math.sin(angle) * horizontal,
+            pos.y * 0.39 +
+              anchor.y * 0.22 +
+              0.52 +
+              distance * Math.sin(elevation),
+            anchor.z + Math.cos(angle) * horizontal
           );
-          camera.lookAt(0, -1.15, 0);
+          camera.rotation.set(-elevation + 0.14, -angle, 0, 'YXZ');
+        }
+        if (w.phase === 'ready' || w.phase === 'run') {
+          camera.updateMatrixWorld();
+          const ndc = eye.copy(pos);
+          ndc.y += 1.91;
+          ndc.project(camera);
+          const self = watch === me;
+          const p = display.people.find((a) => a.id === watch.id);
+          const danger =
+            mode === 4 &&
+            p &&
+            w.phase === 'run' &&
+            sweepDistance(display, p) < turnSpeed(display) * 0.52 &&
+            p.ground >= 0;
+          const label = self
+            ? opts.en
+              ? 'YOU'
+              : '你'
+            : opts.en
+              ? 'WATCHING'
+              : '观战';
+          if (pin.textContent !== label) pin.textContent = label;
+          pin.hidden = false;
+          pin.classList.toggle('watching', !self);
+          pin.classList.toggle('danger', !!danger);
+          pin.style.transform =
+            'translate3d(' +
+            ((ndc.x + 1) * canvas.clientWidth) / 2 +
+            'px,' +
+            Math.max(75, ((1 - ndc.y) * canvas.clientHeight) / 2 - 9) +
+            'px,0) translate(-50%,-100%)';
+          if (stats) canvas.dataset.yaw = String(angle);
         }
         if (w.phase === 'end') {
           camera.fov = 40;
@@ -481,6 +545,12 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
   function release() {
     drag = false;
   }
+  function wheel(e: WheelEvent) {
+    if (mode !== 4) return;
+    e.preventDefault();
+    desiredZoom = clamp(desiredZoom + e.deltaY * 0.001, 0.77, 1.42);
+  }
+  canvas.addEventListener('wheel', wheel, { passive: false });
   canvas.addEventListener('pointerdown', pointer);
   canvas.addEventListener('pointermove', pan);
   canvas.addEventListener('lostpointercapture', release);
@@ -526,6 +596,7 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
     window.removeEventListener('keydown', down);
     window.removeEventListener('keyup', up);
     window.removeEventListener('blur', blur);
+    canvas.removeEventListener('wheel', wheel);
     canvas.removeEventListener('pointerdown', pointer);
     canvas.removeEventListener('pointermove', pan);
     canvas.removeEventListener('lostpointercapture', release);

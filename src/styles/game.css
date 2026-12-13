@@ -428,3 +428,37 @@ button.blue {
     font-size: 15px;
   }
 }
+.runner-pin {
+  position: absolute;
+  inset: 0 auto auto 0;
+  pointer-events: none;
+  will-change: transform;
+  background: #063c56;
+  color: #fff875;
+  border: 2.5px solid white;
+  font:
+    700 clamp(14px, 1.15vw, 19px)/1.15 Fredoka,
+    system-ui,
+    sans-serif;
+  border-radius: 20px;
+  padding: 4px 12px;
+  filter: drop-shadow(0 3px 2px #002b4059);
+}
+.runner-pin::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: calc(50% - 8px);
+  border: 8px solid transparent;
+  border-top: 10px solid white;
+}
+.runner-pin.watching {
+  color: white;
+  background: #43567c;
+  font-size: 12px;
+}
+.runner-pin.danger {
+  background: #db2d1c;
+  color: white;
+  box-shadow: 0 0 0 5px #ff56256b;
+}

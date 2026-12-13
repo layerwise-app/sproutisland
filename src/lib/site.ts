@@ -24,7 +24,7 @@ type Site = {
 /** What search engines and link previews read about this site. */
 export const site: Site = {
   name: 'Sprout Island · 萌芽岛',
-  description: '和好友一起参加方块芽的三轮海岛淘汰赛',
+  description: '和好友一起参加方块芽的四轮海岛淘汰赛',
   url: '',
   image: '',
   imageAlt: '',

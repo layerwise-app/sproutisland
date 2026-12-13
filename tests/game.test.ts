@@ -15,6 +15,7 @@ import {
   C,
   hill,
   dropOrder,
+  drumX,
   warning,
   resolveFinal,
   fruit
@@ -151,7 +152,7 @@ test('alternating lanes, uphill running, fan landing and failed approach', () =>
   }
 });
 test('warning chain, removal, gust pause, adjacent last pair', () => {
-  const { w } = scene(3);
+  const { w } = scene(4);
   const advance = (n: number) => {
     for (let i = 0; i < n; i++) machines(w, h);
   };
@@ -172,7 +173,7 @@ test('warning chain, removal, gust pause, adjacent last pair', () => {
   assert(w.tip > 0);
 });
 test('same-step elimination replays only tied players', () => {
-  const { w, p } = scene(3);
+  const { w, p } = scene(4);
   const b = player(2, 'B', 1),
     c = player(3, 'C', 2);
   w.people.push(b, c);
@@ -199,7 +200,7 @@ test('two idle humans and 14 bots complete the tournament using normal inputs', 
     tick(w, new Map());
     if (phase === 'ready' && w.phase === 'run') stages.push(w.people.length);
   }
-  assert.deepEqual(stages, [16, 10, 6]);
+  assert.deepEqual(stages, [16, 10, 6, 4]);
   assert.equal(w.phase, 'end');
   assert.equal(w.order.length, 1);
 });
@@ -303,4 +304,55 @@ test('bots keep moving between obstacles and finish both races', () => {
     assert(w.t < 89);
     assert.equal(w.order.length, round === 1 ? 10 : 6);
   }
+});
+
+test('cloud drums carry grounded runners, launch higher and respawn at the midair checkpoint', () => {
+  const { w, p, run } = scene(3);
+  Object.assign(p, { x: drumX(1, 0), s: 9, ground: 1 });
+  run(35);
+  assert(Math.abs(p.x - drumX(1, w.t)) < 0.001);
+  assert.equal(p.ground, 1);
+  Object.assign(p, { x: drumX(3, w.t), s: 21.4, ground: 3 });
+  run(1, { j: true });
+  assert(p.vy > C.jump);
+  assert.equal(p.boost, C.spring);
+  Object.assign(p, { x: 0, s: 32, y: 0, vy: 0, ground: 4 });
+  run(1);
+  assert.equal(p.cp, 1);
+  Object.assign(p, { s: 38.2, ground: -1, y: -3 });
+  run(1);
+  assert(p.respawn > 0);
+  run(50);
+  assert.equal(p.s, 32);
+  assert.equal(p.ground, 4);
+});
+test('cloud final deck requires the checkpoint and admits four runners', () => {
+  const w = world();
+  w.people = Array.from({ length: 6 }, (_, i) => player(i + 1, 'Runner', 0));
+  nextRound(w, 3);
+  w.phase = 'run';
+  w.timer = 90;
+  w.people.forEach((p, i) =>
+    Object.assign(p, { s: 72.2, cp: i ? 1 : 0, ground: 9 })
+  );
+  tick(w, new Map());
+  assert.deepEqual(w.order, [2, 3, 4, 5]);
+  assert.equal(w.people[0].out, true);
+  assert.equal(w.people[5].out, true);
+  assert.equal(w.phase, 'score');
+});
+test('opposite sweeper stays harmless during its warning and can be jumped', () => {
+  const { w, p } = scene(4);
+  Object.assign(w, { bar: 0, t: 5, fallAt: 5, dropped: [0, 11] });
+  Object.assign(p, { s: -5, ground: 6 });
+  move(w, p, idle(), h);
+  assert.equal(p.bumps, 0);
+  w.t += 1.36;
+  Object.assign(p, { y: 1.3, ground: -1 });
+  move(w, p, idle(), h);
+  assert.equal(p.bumps, 0);
+  Object.assign(p, { y: 0, ground: 6 });
+  move(w, p, idle(), h);
+  assert.equal(p.bumps, 1);
+  assert(p.vs < 0);
 });

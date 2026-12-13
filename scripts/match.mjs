@@ -89,14 +89,16 @@ async function drive(i, round) {
   let prev,
     step = 0;
   while (state[i].phase === 'run' && state[i].round === round) {
-    let w = state[i],
+    let yaw = 0,
+      w = state[i],
       p = w.people.find((a) => a.id === i + 1);
     if (!p || p.out || p.rank) break;
     if (release) {
       // React to the same predicted motion the player sees on screen.
-      const sample = await pages[i].evaluate(
-        () => document.querySelector('canvas')?.dataset.runner
+      const { runner: sample, yaw: angle } = await pages[i].evaluate(
+        () => document.querySelector('canvas').dataset
       );
+      yaw = Number(angle) || 0;
       const frame = sample && JSON.parse(sample);
       if (frame?.r === round) {
         p = frame.p;
@@ -136,10 +138,20 @@ async function drive(i, round) {
         x = go.x - p.vx * 0.18;
         j = go.j || go.g;
       }
+    } else if (round === 3) {
+      const go = botInput(w, p);
+      x = go.x;
+      s = go.s;
+      if (p.ground === 0 || p.ground === 4) s = 1;
+      j = go.j || go.g;
     } else {
       const act = botInput(w, p);
       x = act.x - p.vx * 0.18;
       s = act.s - p.vs * 0.18;
+      [x, s] = [
+        x * Math.cos(yaw) - s * Math.sin(yaw),
+        s * Math.cos(yaw) + x * Math.sin(yaw)
+      ];
       j = act.j;
     }
     await steer(i, {
@@ -282,9 +294,9 @@ async function play() {
     }
   }
   await until(() => state[0].phase === 'score', 98000);
-  for (let r = 1; r <= 2; r++) {
+  for (let r = 1; r <= 3; r++) {
     await until(() => state[1].phase === 'score', 96000);
-    const n = r === 1 ? 10 : 6;
+    const n = [16, 10, 6, 4][r];
     assert.equal(state[0].order.length, n);
     assert.deepEqual(state[0].order, state[1].order);
     await until(() =>
@@ -293,7 +305,7 @@ async function play() {
     assert.equal(state[0].people.length, n);
     const driving = Promise.all([drive(0, r + 1), drive(1, r + 1)]);
     await wait(1500);
-    await screenshot(r === 1 ? 'orchard' : 'bloom');
+    await screenshot(r === 1 ? 'orchard' : r === 2 ? 'clouds' : 'bloom');
     await screenshot('fallback-' + r, 1);
     if (await b.locator('[title="下一位"]').count()) {
       const from = await b.locator('.status').innerText();
@@ -302,7 +314,7 @@ async function play() {
       console.log('spectate', from, await b.locator('.status').innerText());
     }
     await wait(890);
-    await screenshot(r === 1 ? 'oranges' : 'drop');
+    await screenshot(r === 1 ? 'oranges' : r === 2 ? 'drums' : 'drop');
     console.log(
       'fps',
       await a.locator('canvas').getAttribute('data-fps'),
@@ -321,8 +333,17 @@ async function play() {
         await wait(45);
       }
     }
+    if (r === 3) {
+      await a.mouse.move(428, 372);
+      await a.mouse.wheel(0, -170);
+      await wait(450);
+      await screenshot('zoom');
+      await a.mouse.wheel(0, 170);
+      await wait(3800);
+      await screenshot('twins');
+    }
     await driving;
-    if (r === 1) await until(() => state[0].phase === 'score', 95000);
+    if (r < 3) await until(() => state[0].phase === 'score', 95000);
   }
   await until(() => state.every((s) => s.phase === 'end'), 120000);
   assert.equal(state[0].winner, state[1].winner);

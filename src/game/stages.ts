@@ -24,6 +24,7 @@ import {
   millAngle,
   fan,
   tau,
+  secondSweep,
   warning,
   clamp,
   C,
@@ -436,6 +437,33 @@ export function bloom(g: G) {
     ).rotation.x = Math.PI / 2;
   ball(bar, aqua, 0, 0.42, -9.69, 0.296);
   batch(bar);
+  const second = group(g);
+  for (let i = 0; i < 12; i++)
+    cyl(
+      second,
+      i % 2 ? '#fd5b50' : milk,
+      0,
+      0.42,
+      1 + i * 0.76,
+      0.294,
+      0.776
+    ).rotation.x = Math.PI / 2;
+  ball(second, '#fd5b50', 0, 0.42, 9.69, 0.296);
+  batch(second);
+  const forecast = group(g);
+  for (let i = 0; i < 8; i++)
+    box(
+      forecast,
+      '!#ffe5df',
+      0,
+      0.11,
+      1.52 + i * 1.08,
+      0.42,
+      0.055,
+      0.66,
+      0.025
+    );
+  batch(forecast, false);
   const stand = group(g);
   cyl(stand, '#ffac13', 0, -0.34, 0, 1.94, 0.63, 2, 52);
   ring(stand, '#fff283', 0, -0.069, 0, 1.928, 0.085);
@@ -459,7 +487,10 @@ export function bloom(g: G) {
     bar.visible = !podium;
     fixed.position.y = podium ? -2.4 : 0;
     stand.visible = podium;
-    bar.rotation.y = -w.bar;
+    bar.rotation.y = second.rotation.y = forecast.rotation.y = -w.bar;
+    second.visible = !podium && secondSweep(w);
+    forecast.visible = !podium && w.dropped.length === 2 && !second.visible;
+    forecast.scale.x = 1 + 0.55 * Math.sin(w.t * 21);
     petals.forEach(({ m, hinge, cross, lines }, j) => {
       const fall = w.dropped.includes(j);
       cross.visible = marks[0] === j;

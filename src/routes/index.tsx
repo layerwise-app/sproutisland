@@ -12,14 +12,15 @@ import {
   UsersRound,
   RefreshCw
 } from 'lucide-react';
-import { colors } from '~/game/sim';
+import { colors, quota } from '~/game/sim';
 import '@fontsource/lilita-one/latin-400.css';
 import '~/styles/game.css';
 export const Route = createFileRoute('/')({
   head: () =>
     seo({
       title: 'Sprout Island · 萌芽岛',
-      description: '选择你的方块芽，和朋友在线闯过灯塔湾、风车果园和云顶花盘。',
+      description:
+        '选择你的方块芽，和朋友在线闯过灯塔湾、风车果园、云端跳跳鼓和云顶花盘。',
       path: '/'
     }),
   component: Game
@@ -109,12 +110,13 @@ import {
   Bot,
   Wind
 } from 'lucide-react';
-const titles = ['', '睡莲跷跷板', '橘子快跑', '最后一瓣'];
+const titles = ['', '睡莲跷跷板', '橘子快跑', '云端跳跳鼓', '最后一瓣'];
 const goals = [
   '',
   '踩过黄旗码头，躲开横浪，冲向灯塔！',
   '躲开滚橘，跳过风车下的沟壑，跑到山顶！',
-  '跳过扫杆，离开红叉花瓣，留到最后！'
+  '踩准移动鼓面，在金鼓上起跳，按住空格滑翔！',
+  '跳过双扫杆，躲开红叉！滚轮调节镜头远近。'
 ];
 const zhNames = [
   '青柠小芽',
@@ -280,6 +282,7 @@ function Game() {
         ref={ref}
         aria-label={l('萌芽岛 3D 场景', 'Sprout Island 3D scene')}
       />
+      <div className="runner-pin" aria-hidden="true" hidden />
       <aside>
         {home && (
           <button
@@ -433,22 +436,26 @@ function Game() {
         <>
           <div className="hud">
             <b>
-              {w.round}/3{' · '}
+              {w.round}/4{' · '}
               {en
-                ? ['', 'Lily Seesaw', 'Orange Run', 'Last Petal'][w.round]
+                ? [
+                    '',
+                    'Lily Seesaw',
+                    'Orange Run',
+                    'Cloud Bounce',
+                    'Last Petal'
+                  ][w.round]
                 : titles[w.round]}
             </b>
             <b>
-              {w.round < 3
-                ? l('晋级 ', 'Qualified ') +
-                  w.order.length +
-                  ' / ' +
-                  (w.round === 1 ? 10 : 6)
+              {w.round < 4
+                ? l('晋级 ', 'Qualified ') + w.order.length + ' / ' + quota(w)
                 : l('生存 ', 'Left ') +
                   (w.phase === 'end' ? 1 : alive.length) +
-                  ' / 6'}
+                  ' / ' +
+                  w.people.length}
             </b>
-            {w.round !== 3 && (
+            {w.round !== 4 && (
               <b>
                 {w.phase === 'run'
                   ? Math.ceil(w.timer)
@@ -466,7 +473,8 @@ function Game() {
                     '',
                     'Land at the yellow flags, then race past the wave!',
                     'Dodge the oranges and jump the windmill gap!',
-                    'Jump the bar and escape the petals marked X!'
+                    'Jump from gold drums and hold Space to glide!',
+                    'Jump both bars and avoid X petals! Scroll to zoom.'
                   ][w.round]
                 : goals[w.round]}
               <strong>{Math.ceil(w.timer)}</strong>
@@ -615,8 +623,8 @@ function Game() {
                 <h2>{l('萌芽岛 · 玩法说明', 'How to play')}</h2>
                 <p>
                   {l(
-                    '16 人出发，前 10 名通过灯塔湾，前 6 名登顶果园。决赛坚持到最后就能开花！',
-                    '16 sprouts race through the lagoon. The first 10 reach the orchard and 6 reach the final. Last sprout standing wins!'
+                    '16 人出发，10 人进入果园，6 人挑战移动鼓，前 4 名进入双扫杆决赛。滚轮可调整决赛镜头。',
+                    '16 start, 10 reach the orchard, 6 bounce across the clouds and 4 face the twin sweepers. Scroll to zoom in the final!'
                   )}
                 </p>
                 <p>

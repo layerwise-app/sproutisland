@@ -61,11 +61,13 @@ export function cloud(
 }
 export function sky(scene: T.Scene, round: number) {
   const stops =
-    round === 3
+    round === 4
       ? ['#fb8ba9', '#ffd392', '#e9a7d9', '#b180cc']
-      : round === 2
-        ? ['#75abff', '#ffcdb8', '#ffe8bd', '#fd9689']
-        : ['#33adff', '#8edfff', '#fffbdc', '#c0faff'];
+      : round === 3
+        ? ['#7255e3', '#97d2ff', '#ffe1fd', '#a89cfa']
+        : round === 2
+          ? ['#75abff', '#ffcdb8', '#ffe8bd', '#fd9689']
+          : ['#33adff', '#8edfff', '#fffbdc', '#c0faff'];
   scene.background = texture(8, 512, (c) => {
     const grad = c.createLinearGradient(0, 0, 0, 512);
     [0, 0.29, 0.51, 1].forEach((n, i) => grad.addColorStop(n, stops[i]));
@@ -73,7 +75,13 @@ export function sky(scene: T.Scene, round: number) {
     c.fillRect(0, 0, 8, 512);
   });
   scene.fog = new T.FogExp2(
-    round === 3 ? '#ffc5cf' : round === 2 ? '#ffe1ce' : '#b6efff',
+    round === 4
+      ? '#ffc5cf'
+      : round === 3
+        ? '#ead9ff'
+        : round === 2
+          ? '#ffe1ce'
+          : '#b6efff',
     round === 0 ? 0.011 : 0.009
   );
 }
