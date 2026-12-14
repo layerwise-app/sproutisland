@@ -138,7 +138,8 @@ function Game() {
     [mute, toggle] = useState(false),
     [quality, setQuality] = useState<Quality>('high'),
     [resolution, setResolution] = useState('');
-  const [api] = useState(() => client(state, notify));
+  const [busy, setBusy] = useState(false);
+  const [api] = useState(() => client(state, notify, setBusy));
   function switchLang(value: boolean) {
     if (!f && nickSeed.current >= 0) edit(nickname(value, nickSeed.current));
     api.en = value;
@@ -318,6 +319,10 @@ function Game() {
       ))}
     </div>
   );
+  function closeDialog() {
+    if (busy && modal === 'join') api.leave();
+    show('');
+  }
   const leave = () => {
     api.leave();
     show('');
@@ -420,11 +425,21 @@ function Game() {
                 <label>{l('选择颜色', 'Choose a color')}</label>
                 {swatches}
                 <div className="actions">
-                  <button className="cta" onClick={() => join()}>
+                  <button
+                    className="cta"
+                    disabled={busy}
+                    onClick={() => join()}
+                  >
                     <Plus />
-                    {l('创建房间', 'Create room')}
+                    {busy
+                      ? l('连接中…', 'Connecting…')
+                      : l('创建房间', 'Create room')}
                   </button>
-                  <button className="cta blue" onClick={() => show('join')}>
+                  <button
+                    className="cta blue"
+                    disabled={busy}
+                    onClick={() => show('join')}
+                  >
                     <UsersRound />
                     {l('加入房间', 'Join room')}
                   </button>
@@ -461,6 +476,12 @@ function Game() {
                   <Bot /> {16 - f.seats.length}{' '}
                   {l('个空位将由机器人补齐', 'spots will be filled by bots')}
                 </p>
+                <small>
+                  {l(
+                    '房主退出或刷新页面后，房间将解散。',
+                    'The room closes if the host leaves or reloads.'
+                  )}
+                </small>
                 <div className="actions">
                   <button title={l('离开房间', 'Leave room')} onClick={leave}>
                     <LogOut />
@@ -714,7 +735,7 @@ function Game() {
         </>
       )}
       {modal && home && (
-        <div className="veil" onClick={() => show('')}>
+        <div className="veil" onClick={closeDialog}>
           <section
             className="panel dialog"
             onClick={(e) => e.stopPropagation()}
@@ -722,7 +743,7 @@ function Game() {
             <button
               aria-label={l('关闭', 'Close')}
               className="close"
-              onClick={() => show('')}
+              onClick={closeDialog}
             >
               <X />
             </button>
@@ -748,7 +769,12 @@ function Game() {
                     value={code}
                     placeholder={l('输入 5 位房间码', '5-character room code')}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter' && code.length === 5) join(code);
+                      if (
+                        e.key === 'Enter' &&
+                        !busy &&
+                        code.trim().length === 5
+                      )
+                        join(code);
                     }}
                     maxLength={5}
                     onChange={(e) => change(e.target.value.toUpperCase())}
@@ -756,11 +782,13 @@ function Game() {
                 </div>
                 <button
                   className="cta blue"
-                  disabled={code.length !== 5}
+                  disabled={busy || code.trim().length !== 5}
                   onClick={() => join(code)}
                 >
                   <Play />
-                  {l('加入房间', 'Join room')}
+                  {busy
+                    ? l('连接中…', 'Connecting…')
+                    : l('加入房间', 'Join room')}
                 </button>
               </>
             ) : (

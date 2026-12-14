@@ -40,11 +40,7 @@ const open = async (i) => {
   p.on('console', (m) => {
     if (m.type() === 'error') console.log('error', m.text().slice(0, 155));
   });
-  let revision = 0;
   function receive(msg, via) {
-    if (msg.revision && msg.revision <= revision) return;
-    if (msg.revision) revision = msg.revision;
-    if (msg.error) console.log('room error', msg.error);
     const { w } = msg;
     if (!w) return;
     if (transport[i] !== via) console.log(i, (transport[i] = via));
@@ -54,22 +50,15 @@ const open = async (i) => {
     if (w.phase === 'run') history[i].set(w.round + '-' + w.t, w);
     state[i] = w;
   }
-  p.on('websocket', (ws) => {
-    if (ws.url().includes('sprout-ws'))
-      ws.on('framereceived', ({ payload }) =>
-        receive(JSON.parse(payload), 'WebSocket')
-      );
+  await p.exposeFunction('observeFrame', (frame) =>
+    receive(frame, i ? 'WebRTC' : 'host')
+  );
+  await p.addInitScript(() => {
+    window.addEventListener('sprout-frame', (event) =>
+      window.observeFrame(event.detail)
+    );
   });
-  p.on('response', async (r) => {
-    if (r.url().endsWith('/sprout-ws') && r.request().method() === 'POST') {
-      if (!r.ok()) console.log('status', r.status());
-      else {
-        const msg = await r.json().catch(() => null);
-        if (msg) receive(msg, 'HTTP');
-      }
-    }
-  });
-  await p.goto(root + (i ? '?webgl' : release ? '?stats' : ''));
+  await p.goto(root + (i ? '?webgl&stats' : '?stats'));
   await p.waitForSelector('canvas[data-fps]', { timeout: 30000 });
   console.log(i, await p.locator('canvas').getAttribute('data-backend'));
 };
@@ -204,12 +193,7 @@ async function play() {
   const code = await a.locator('.room strong').innerText();
 
   console.log('room', code);
-  await b.goto(
-    root +
-      '?webgl&stats&room=' +
-      code +
-      (process.argv.includes('--http') ? '&http' : '')
-  );
+  await b.goto(root + '?webgl&stats&room=' + code);
   await b.locator('.dialog input').first().fill('晚风');
   await b.locator('.dialog [title=珊瑚橙]').click();
   await b.waitForSelector('canvas[data-fps]');
@@ -311,6 +295,7 @@ async function play() {
     await wait(500);
     const last = [...history[0]].filter(([k]) => history[1].has(k));
     assert.ok(history.every((h) => h.size > 10));
+    assert.ok(last.length > 10);
     for (const [k, w] of last) assert.deepEqual(w, history[1].get(k));
     console.log(
       'identical',
@@ -321,7 +306,7 @@ async function play() {
     if (process.argv.includes('--short')) return;
     assert(who(0).cp);
     assert([...history[0].values()].some((w) => w.people[0].boost > 0));
-    // Drive only through keyboard input. The socket listener observes authoritative snapshots.
+    // Drive only through keyboard input. The frame listener observes authoritative snapshots.
     await Promise.all([drive(0, 1), drive(1, 1)]);
     const id = state[1].people[1].id;
     if (state[0].phase === 'run') {
