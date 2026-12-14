@@ -632,19 +632,14 @@ function disco(g: G) {
     ball(wave, pink, k * 9.42, 0.34, 0, 0.55);
     ring(wave, white, k * 9.42, 0.34, 0, 0.63, 0.056).rotation.z = 1.571;
   }
-  const podium = group(g);
-  cyl(podium, '#4838a4', 0, -0.59, 0, 2.65, 1.15);
-  ring(podium, gold, 0, -0.04, 0, 2.55, 0.11);
   return (w: World) => {
-    const end = w.phase === 'end';
-    podium.visible = end;
     const { axis, pos } = surge(w);
-    wave.visible = !end && w.phase === 'run';
+    wave.visible = w.phase === 'run';
     wave.rotation.y = axis === 'x' ? 1.571 : 0;
     wave.position.set(axis === 'x' ? pos : 0, 0, axis === 's' ? -pos : 0);
     tiles.forEach(({ a, top, cross, base }, i) => {
       const left = sinkTime(i, w) - w.t;
-      a.visible = !end && left > -0.58;
+      a.visible = left > -0.58;
       top.material =
         left < 0.55 ? paint('#ff235f') : left < 1.65 ? paint('#ff9a18') : base;
       cross.visible = left < 1.65;

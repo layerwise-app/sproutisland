@@ -126,6 +126,7 @@ export function world() {
     omega: 0,
     pads: [-10, -10, -10],
     order: [] as number[],
+    finalSeeds: [] as number[],
     winner: -1,
     bar: 0.79,
     dropped: [] as number[],
@@ -811,6 +812,7 @@ export function nextRound(w: World, round: number) {
   Object.assign(w, world(), {
     route,
     people: players,
+    finalSeeds: round === 4 ? w.order : [],
     offset: round === 4 ? Math.floor(w.t * 30) % 12 : 0,
     round,
     timer: 3,
@@ -1168,6 +1170,8 @@ function startBoard(w: World, players: Player[], duel: boolean) {
     gust: 0,
     offset: duel ? 3 * players.reduce((sum, p) => sum + (p.crowns ?? 0), 0) : 0
   });
+  // A tied Neon Grid round needs a different wave and tile sequence on replay.
+  if (course(w) === 8) w.offset += w.redo;
   players.forEach((p, i) => {
     const a = (i * tau) / players.length + Math.PI / 2;
     const x = 5.7 * Math.sin(a),
@@ -1195,7 +1199,14 @@ export function resolveFinal(w: World, before: Player[]) {
     if (left.length < 2) {
       w.redo++;
       startBoard(w, before, false);
-    } else startBoard(w, left, true);
+    } else {
+      // Only runners lost on this step can take bronze. Break a simultaneous
+      // fall by the previous race's finish order, independent of seat order.
+      const fallen = before.filter((p) => p.out);
+      const bronze = w.finalSeeds.find((id) => fallen.some((p) => p.id === id));
+      w.order = [bronze ?? fallen[0].id];
+      startBoard(w, left, true);
+    }
     return true;
   }
   if (w.duel && left.length <= 1) {
@@ -1213,9 +1224,12 @@ export function resolveFinal(w: World, before: Player[]) {
     Object.assign(
       champion,
       player(champion.id, champion.name, champion.color, champion.bot),
-      { rank: 1, crowns: champion.crowns }
+      { crowns: champion.crowns }
     );
-    w.order = [w.winner];
+    const runnerUp = before.find((p) => p.id !== champion.id);
+    if (runnerUp) w.order.unshift(runnerUp.id);
+    w.order.unshift(champion.id);
+    for (const p of w.people) p.rank = w.order.indexOf(p.id) + 1;
     w.phase = 'end';
     return true;
   }

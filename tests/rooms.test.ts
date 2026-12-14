@@ -168,6 +168,8 @@ test('two clients stay in sync through four rounds, finals and rematch', async (
   for (let r = 1; r <= 4; r++) assert.ok(phases.has(r + '-run'));
   const result = host.read().w;
   assert.equal(result.phase, 'end');
+  assert.equal(new Set(result.order).size, 3);
+  assert.deepEqual(guest.read().w.order, result.order);
   assert.equal(result.people.find((p) => p.id === result.winner)?.crowns, 2);
   await send(guest.remote, { type: 'start' });
   assert.equal(host.read().w.phase, 'end');
@@ -175,6 +177,8 @@ test('two clients stay in sync through four rounds, finals and rematch', async (
   assert.deepEqual(host.read(), guest.read());
   assert.equal(guest.read().w.phase, 'ready');
   assert.equal(guest.read().w.round, 1);
+  assert.deepEqual(guest.read().w.order, []);
+  assert.deepEqual(guest.read().w.finalSeeds, []);
   assert(!result.route.includes(guest.read().w.route[0]));
   assert.equal(guest.read().w.people.filter((p) => !p.bot).length, 2);
   room.close();

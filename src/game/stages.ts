@@ -744,21 +744,6 @@ export function bloom(g: G) {
       0.025
     );
   batch(forecast, false);
-  const stand = group(g);
-  cyl(stand, '#ffac13', 0, -0.34, 0, 1.94, 0.63, 2, 52);
-  ring(stand, '#fff283', 0, -0.069, 0, 1.928, 0.085);
-  for (let i = 0; i < 14; i++) {
-    const a = (i * tau) / 14;
-    flower(
-      stand,
-      1.78 * Math.sin(a),
-      0.018,
-      1.78 * Math.cos(a),
-      0.09,
-      i % 2 ? '#fffade' : '#ff8d30'
-    ).rotation.x = -1.25;
-  }
-  batch(stand, false);
   const surge = group(g);
   const front = ring(surge, '!#fffdf9', 0, 0.39, 0, 1, 0.041);
   const edge = ring(surge, '!#19f5ff', 0, 0.27, 0, 1, 0.071);
@@ -769,18 +754,14 @@ export function bloom(g: G) {
   );
   return (w: World) => {
     const marks = warning(w);
-    const podium = w.phase === 'end';
     const r = pulse(w);
-    surge.visible = w.duel && !podium && w.phase === 'run' && r < 10.5;
+    surge.visible = w.duel && w.phase === 'run' && r < 10.5;
     const radius = Math.max(1.23, r);
     for (const m of [front, edge, core]) m.scale.set(radius, radius, 1.4);
     surge.position.y = r < 1.23 ? 0.22 * Math.sin(w.t * 16) : 0;
-    bar.visible = !podium;
-    fixed.position.y = podium ? -2.4 : 0;
-    stand.visible = podium;
     bar.rotation.y = second.rotation.y = forecast.rotation.y = -w.bar;
-    second.visible = !podium && secondSweep(w);
-    forecast.visible = !podium && w.dropped.length === 2 && !second.visible;
+    second.visible = secondSweep(w);
+    forecast.visible = w.dropped.length === 2 && !second.visible;
     forecast.scale.x = 1 + 0.55 * Math.sin(w.t * 21);
     petals.forEach(({ m, hinge, cross, lines }, j) => {
       const fall = w.dropped.includes(j);
@@ -798,21 +779,10 @@ export function bloom(g: G) {
         : 0;
       hinge.rotation.x = -w.tip - drop * 1.46;
       hinge.position.y = -drop * drop * 8;
-      hinge.visible = !podium && drop < 1;
+      hinge.visible = drop < 1;
     });
     breeze.forEach((m, i) => {
-      m.visible = w.gust > 0 || podium;
-      if (podium) {
-        const t = performance.now() * 0.001;
-        m.position.set(
-          Math.sin(i * 9) * 2.6,
-          ((i * 3.7 + t * 1.7) % 4) - 0.45,
-          -0.7 - Math.abs(Math.sin(i))
-        );
-        m.rotation.z = t * 2 + i;
-        m.scale.set(0.115, 0.039, 0.046);
-        return;
-      }
+      m.visible = w.gust > 0;
       m.position.set(
         (((w.t * 8 + i * 7) % 24) - 12) * w.dir,
         1.65 + Math.sin(w.t * 4 + i),

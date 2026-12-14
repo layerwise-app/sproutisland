@@ -72,6 +72,7 @@ export function client(
       if (cur.phase === 'score' && !me?.rank) api.sound('out');
     }
     if (
+      cur.round < 4 &&
       prev?.round === cur.round &&
       me?.rank &&
       !prev.people.find((p) => p.id === api.id)?.rank

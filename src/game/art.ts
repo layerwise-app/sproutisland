@@ -456,7 +456,6 @@ export function sprout(g: Parent, hero = false) {
     foot.scale.set(0.149, 0.126, 0.189);
     feet.push(foot);
   }
-  const bloom = flower(head, 0, 0.61, 0.026, 0.136, '#fff7ec');
   const col = toys;
   let last = -1,
     yaw = 0,
@@ -477,7 +476,6 @@ export function sprout(g: Parent, hero = false) {
       greens.forEach((a) => (a.material = m[1]));
       feet.forEach((a) => (a.material = m[2]));
     }
-    bloom.visible = win;
     const blink = (t + Math.abs(p.id) * 0.892) % 4.7;
     for (const eye of eyes)
       eye.scale.y =
@@ -537,5 +535,5 @@ export function sprout(g: Parent, hero = false) {
       arms[j].position.z = -k * wave * 0.225;
     }
   }
-  return { root, animate };
+  return { root, body, animate };
 }

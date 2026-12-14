@@ -263,7 +263,10 @@ function Game() {
     stageNames = en ? englishTitles : titles;
   const alive = w?.people.filter((p) => !p.out && !p.rank) ?? [],
     target = alive.find((p) => p.id === api.watch) ?? alive[0];
-  const winner = w?.people.find((p) => p.id === w.winner);
+  const medalists =
+    w?.phase === 'end'
+      ? w.order.map((id) => w.people.find((p) => p.id === id)!)
+      : [];
   const focus = me && !me.out && !me.rank ? me : target;
   const duelists = w?.duel
     ? w.people.filter((p) => !p.out || p.crowns === 2)
@@ -536,42 +539,34 @@ function Game() {
         </>
       ) : (
         <>
-          <div className="hud">
-            <b>
-              {w.round}/4{' · '}
-              {stageNames[map]}
-            </b>
-            <b>
-              {w.round < 4
-                ? l('晋级 ', 'Qualified ') + w.order.length + ' / ' + quota(w)
-                : w.duel
-                  ? w.phase === 'end'
-                    ? l('决赛 ', 'Final ') +
-                      winner?.crowns +
-                      ' – ' +
-                      Math.max(
-                        0,
-                        ...w.people
-                          .filter((p) => p.id !== w.winner)
-                          .map((p) => p.crowns)
-                      )
-                    : l('决胜局', 'Duel')
-                  : l('生存 ', 'Left ') +
-                    (w.phase === 'end' ? 1 : alive.length) +
-                    ' / ' +
-                    w.people.length}
-            </b>
-            {w.round !== 4 && (
+          {w.phase !== 'end' && (
+            <div className="hud">
               <b>
-                {w.phase === 'run'
-                  ? Math.ceil(w.timer)
-                  : w.phase === 'ready'
-                    ? C.race
-                    : 0}{' '}
-                {l('秒', 's')}
+                {w.round}/4{' · '}
+                {stageNames[map]}
               </b>
-            )}
-          </div>
+              <b>
+                {w.round < 4
+                  ? l('晋级 ', 'Qualified ') + w.order.length + ' / ' + quota(w)
+                  : w.duel
+                    ? l('决胜局', 'Duel')
+                    : l('生存 ', 'Left ') +
+                      alive.length +
+                      ' / ' +
+                      w.people.length}
+              </b>
+              {w.round !== 4 && (
+                <b>
+                  {w.phase === 'run'
+                    ? Math.ceil(w.timer)
+                    : w.phase === 'ready'
+                      ? C.race
+                      : 0}{' '}
+                  {l('秒', 's')}
+                </b>
+              )}
+            </div>
+          )}
           {w.phase === 'run' && focus && w.round < 4 && (
             <div className="course-meter">
               <div>
@@ -774,13 +769,41 @@ function Game() {
             </section>
           )}
           {w.phase === 'end' && (
-            <div className="panel award">
+            <div className="award">
               <h2>
-                <Trophy />
-                {displayName(winner)}
-                {winner?.bot ? l('（机器人）', ' (bot)') : ''}
-                {l(' 夺冠！', ' wins!')}
+                <Trophy aria-hidden="true" />
+                <span>{displayName(medalists[0])}</span>
+                {l('夺冠！', ' wins!')}
+                {w.duel && medalists[1] && (
+                  <strong>
+                    {medalists[0].crowns} – {medalists[1].crowns}
+                  </strong>
+                )}
               </h2>
+              <ol aria-label={l('前三名', 'Top three')}>
+                {medalists.map((p, i) => (
+                  <li
+                    key={p.id}
+                    style={{
+                      left: 'var(--place-x-' + i + ')',
+                      top: 'var(--place-y-' + i + ')'
+                    }}
+                  >
+                    <span className="sr-only">
+                      {
+                        [
+                          l('金牌', 'Gold'),
+                          l('银牌', 'Silver'),
+                          l('铜牌', 'Bronze')
+                        ][i]
+                      }
+                    </span>
+                    {p.bot && <Bot aria-label={l('机器人', 'Bot')} />}
+                    <b title={displayName(p)}>{displayName(p)}</b>
+                    {p.id === api.id && <em>{l('你', 'YOU')}</em>}
+                  </li>
+                ))}
+              </ol>
               <div className="actions">
                 <button className="cta blue" onClick={leave}>
                   {l('返回首页', 'Home')}

@@ -223,7 +223,12 @@ test('two idle humans and 14 bots complete the tournament using normal inputs', 
   assert(w.duel);
   assert.equal(w.people.find((p) => p.id === w.winner)?.crowns, 2);
   assert.equal(w.phase, 'end');
-  assert.equal(w.order.length, 1);
+  assert.equal(w.order.length, 3);
+  assert.equal(w.order[0], w.winner);
+  assert.deepEqual(
+    w.order.map((id) => w.people.find((p) => p.id === id)?.rank),
+    [1, 2, 3]
+  );
 });
 test('jump grace, released glide, and buffered landing', () => {
   const { p, run } = scene();
@@ -434,6 +439,7 @@ test('elevators carry riders vertically and wind changes direction between decks
 test('the duel excludes eliminated runners, pulse can be jumped and two wins are required', () => {
   const w = world();
   w.people = Array.from({ length: 4 }, (_, i) => player(i + 1, '', 0));
+  w.order = [4, 1, 2, 3];
   nextRound(w, 4);
   const [a, b, c, d] = w.people;
   c.out = d.out = true;
@@ -463,4 +469,54 @@ test('the duel excludes eliminated runners, pulse can be jumped and two wins are
   assert.equal(w.phase, 'end');
   assert.equal(w.winner, a.id);
   assert.equal(a.crowns, 2);
+  assert.deepEqual(w.order, [a.id, b.id, d.id]);
+  assert.equal(c.rank, 0);
+});
+
+test('bronze goes to the last runner out before the duel, even after a replay', () => {
+  for (const map of [4, 8]) {
+    const w = world();
+    w.route[3] = map;
+    w.order = [1, 2, 3, -1];
+    w.people = w.order.map((id, i) => player(id, '', i, id < 0));
+    nextRound(w, 4);
+    const [fourth, silver, bronze, gold] = w.people;
+    fourth.out = true;
+    assert.equal(resolveFinal(w, w.people), false);
+    silver.out = bronze.out = true;
+    resolveFinal(w, [silver, bronze, gold]);
+    assert.equal(w.redo, 1);
+    assert(!w.duel && fourth.out && !silver.out && !bronze.out);
+    bronze.out = true;
+    resolveFinal(w, [silver, bronze, gold]);
+    assert(w.duel);
+    for (const loser of [gold, silver, silver]) {
+      w.phase = 'run';
+      loser.out = true;
+      resolveFinal(w, [silver, gold]);
+    }
+    assert.equal(w.phase, 'end');
+    assert.deepEqual(w.order, [gold.id, silver.id, bronze.id]);
+    assert.deepEqual(
+      w.people.map((p) => p.rank),
+      [0, 2, 3, 1]
+    );
+    assert.deepEqual([gold.crowns, silver.crowns], [2, 1]);
+  }
+});
+
+test('a tied Neon Grid bot duel can finish and keeps its bronze medalist', () => {
+  const w = world();
+  w.route[3] = 8;
+  w.people = [-5, -13, -1, -15].map((id, i) => player(id, '', i, true));
+  nextRound(w, 4);
+  const [a, b, bronze, fourth] = w.people;
+  fourth.out = true;
+  bronze.out = true;
+  resolveFinal(w, [a, b, bronze]);
+  for (let i = 0; i < 30 * 120 && w.phase !== 'end'; i++) tick(w, new Map());
+  assert.ok(w.redo > 0);
+  assert.equal(w.phase, 'end');
+  assert.equal(w.order[2], bronze.id);
+  assert.equal(Math.max(a.crowns, b.crowns), 2);
 });

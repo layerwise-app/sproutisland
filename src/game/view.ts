@@ -1,5 +1,6 @@
 import { course, tileRisk, surge, belts } from './courses.ts';
 import { newCourse } from './worlds.ts';
+import { podium } from './podium.ts';
 import { prediction } from './prediction.ts';
 import { nameplates } from './labels.ts';
 import { runnerName } from './names.ts';
@@ -32,6 +33,7 @@ import {
   type Player
 } from './sim.ts';
 import type { Client } from './client.ts';
+const PODIUM = -2;
 export async function mount(canvas: HTMLCanvasElement, opts: Client) {
   const stats = new URLSearchParams(location.search).has('stats');
   const pin = canvas.parentElement!.querySelector<HTMLElement>('.runner-pin')!;
@@ -156,11 +158,11 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
     angle = pitch = 0;
     lastId = 0;
     acc = 0;
-    sky(scene, mode);
+    sky(scene, mode === PODIUM ? 3 : mode);
     sun.color.set(mode === 4 ? '#ffcf84' : mode === 2 ? '#ffdbab' : '#fff2d7');
     fill.color.set(mode === 4 ? '#ff89aa' : '#fff9d9');
     const small = aspect < 1.07;
-    const reach = mode ? 15 : 4;
+    const reach = mode > 0 ? 15 : 4;
     Object.assign(shadows, {
       left: -reach,
       right: reach,
@@ -170,7 +172,11 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
       far: 60
     });
     shadows.updateProjectionMatrix();
-    if (!mode) {
+    if (mode === PODIUM) {
+      sun.position.set(-4, 8, 6);
+      sun.target.position.set(0, 1, 0);
+      update = podium(stage, camera, opts.frame!.w, canvas.parentElement!);
+    } else if (!mode) {
       const { hero, ocean } = home(
         stage,
         aspect,
@@ -261,21 +267,16 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
         const me = w.people.find((p) => p.id === opts.id);
         if (me?.rank && finishedAt === Infinity) finishedAt = t;
         const watch =
-          w.phase === 'end'
-            ? w.people.find((p) => p.id === w.winner)
-            : me && !me.out && (!me.rank || t - finishedAt < 0.55)
-              ? me
-              : (w.people.find(
-                  (p) => p.id === opts.watch && !p.out && !p.rank
-                ) ??
-                w.people.find((p) => !p.out && !p.rank) ??
-                w.people[0]);
+          me && !me.out && (!me.rank || t - finishedAt < 0.55)
+            ? me
+            : (w.people.find((p) => p.id === opts.watch && !p.out && !p.rank) ??
+              w.people.find((p) => !p.out && !p.rank) ??
+              w.people[0]);
         if (
           (mode === 4 || mode === 8) &&
           watch &&
           (watch.id !== lastId ||
-            (w.phase === 'ready' && latest?.phase === 'run')) &&
-          w.phase !== 'end'
+            (w.phase === 'ready' && latest?.phase === 'run'))
         ) {
           angle = Math.atan2(-watch.x, -watch.s);
           pitch = 0;
@@ -367,8 +368,7 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
             p: display.people.find((p) => p.id === me.id)
           });
         if (mode === 4) {
-          // Cool the light as the duel begins and bring sunset back at the podium.
-          const moon = display.duel && display.phase !== 'end';
+          const moon = display.duel;
           sun.color.set(moon ? '#cceaff' : '#ffcf84');
           fill.color.set(moon ? '#e9d0ff' : '#ff89aa');
         }
@@ -450,15 +450,8 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
           }
           a.bubble.visible = !!p.respawn;
           if (p.respawn) a.bubble.position.copy(pos).y += 0.68;
-          a.animate(
-            p,
-            t,
-            dt,
-            w.winner === p.id ? -0.12 : undefined,
-            w.winner === p.id,
-            w.gust ? w.dir * -0.54 : 0
-          );
-          if (server === watch && !p.rank && w.phase !== 'end') {
+          a.animate(p, t, dt, undefined, false, w.gust ? w.dir * -0.54 : 0);
+          if (server === watch && !p.rank) {
             // When airborne show the footprint only over an actual landing
             // surface, never a fake shadow in the gap between two drums.
             const airborne = p.ground < 0;
@@ -664,12 +657,6 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
           );
           if (stats) canvas.dataset.yaw = String(angle);
         }
-        if (w.phase === 'end') {
-          camera.fov = 40;
-          camera.updateProjectionMatrix();
-          camera.position.copy(pos).add(goal.set(0, 2.27, 5.55));
-          camera.lookAt(pos.x, pos.y + 0.62, pos.z);
-        }
         sun.target.position.copy(anchor);
         sun.position.copy(anchor).add(goal.set(-8, 14, 6));
       };
@@ -736,7 +723,8 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
     width = canvas.clientWidth;
     height = canvas.clientHeight;
     const w = opts.frame?.w;
-    const next = w && w.phase !== 'lobby' ? course(w) : 0;
+    const next =
+      w?.phase === 'end' ? PODIUM : w && w.phase !== 'lobby' ? course(w) : 0;
     if (!height || !width) return;
     const scale = renderScale(
       width,

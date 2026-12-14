@@ -235,7 +235,6 @@ button.blue {
 .game .veil,
 .dialog,
 .result,
-.award,
 .toast,
 .hud,
 .go,
@@ -250,18 +249,13 @@ button.blue {
   background: #002b4059;
   z-index: 6;
 }
-.game :is(.dialog, .result, .award) {
+.game :is(.dialog, .result) {
   top: 50%;
   transform: translate(-50%, -50%);
   width: min(420px, 92vw);
   padding: 28px 29px 34px;
   max-height: 94%;
   overflow: auto;
-}
-.game .award {
-  top: auto;
-  bottom: 5%;
-  transform: translateX(-50%);
 }
 .game h2 {
   display: flex;
@@ -641,4 +635,100 @@ button.blue {
   background: none;
   border-radius: 0;
   border-bottom: 1px solid #13334c18;
+}
+
+.award {
+  position: absolute;
+  inset: 0;
+  text-align: center;
+}
+.game .award h2 {
+  position: absolute;
+  top: 7%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  max-width: 75%;
+  width: max-content;
+  white-space: nowrap;
+  font-size: clamp(19px, min(5vw, 4.6vh), 48px);
+  gap: 0.22em;
+  color: white;
+  text-shadow: 0 0.075em #145487;
+  -webkit-text-stroke: 0.15em #145487;
+  paint-order: stroke fill;
+}
+.award h2 svg {
+  width: 1.2em;
+  height: 1.2em;
+  flex: none;
+  color: #ae580d;
+  fill: #ffdf26;
+  stroke-width: 1.7;
+}
+.award h2 strong {
+  font-size: 0.6em;
+  background: #12416fcc;
+  color: #ffef84;
+  border-radius: 2em;
+  padding: 0.16em 0.75em;
+  text-shadow: none;
+  -webkit-text-stroke: 0;
+}
+.award li {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  display: flex;
+  align-items: center;
+  gap: 0.3em;
+  max-width: min(31vw, 30vh);
+  white-space: nowrap;
+  padding: 0.26em 0.55em;
+  font-size: clamp(11px, min(2.96vw, 2.4vh), 26px);
+  background: #fffefa;
+  border: 0.15em solid #b2d0ee;
+  border-radius: 2em;
+  box-shadow: 0 0.16em 0 #1234603d;
+}
+.award li:first-child {
+  border-color: #ffbf16;
+  background: #fff6c9;
+  color: #834806;
+}
+.award li:nth-child(3) {
+  border-color: #ff9a5c;
+  color: #873e1a;
+}
+.award li svg {
+  flex: none;
+  width: 1em;
+  height: 1em;
+}
+.award li em {
+  font-size: 0.72em;
+  font-style: normal;
+  background: #1287bf;
+  padding: 0.08em 0.45em;
+  border-radius: 2em;
+  color: white;
+}
+.award h2 span,
+.award li b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.award .actions {
+  position: absolute;
+  bottom: 5%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(88vw, 430px);
+}
+@media (max-height: 540px) {
+  .award .actions {
+    bottom: 3.5%;
+  }
+  .award button.cta {
+    height: 9vh;
+    font-size: 14px;
+  }
 }
