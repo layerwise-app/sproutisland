@@ -832,6 +832,28 @@ export function finish(w: World) {
   w.timer = 4;
 }
 export function botInput(w: World, p: Player) {
+  // Use only replicated state so prediction and the host make the same mistakes.
+  const map = course(w);
+  const skill = ((Math.abs(p.id) * 7 + map * 5 + w.round * 3) % 17) / 16;
+  if (w.t < 0.14 + (1 - skill) * 0.27) return idle();
+  const go = planRoute(w, p);
+  const final = w.round === 4;
+  const phase = w.t * 1.65 + p.id * 2.4 + w.offset;
+  // Occasionally hesitate at takeoff instead of reacting on the perfect tick.
+  if (go.j && Math.sin(phase) > (final ? 0.42 : 0.95) + 0.045 * skill)
+    go.j = false;
+
+  // Preserve air control and takeoff speed so a slow runner can clear long gaps.
+  if (p.ground >= 0 && !go.j) {
+    const pace = (map === 1 || map === 2 ? 0.65 : 0.52) + 0.23 * skill;
+    const scale = pace / Math.max(1, Math.hypot(go.x, go.s));
+    go.x *= scale;
+    go.s *= scale;
+  }
+  return go;
+}
+
+function planRoute(w: World, p: Player) {
   const i = idle();
   const aim = (x: number, s: number, jump = false) => {
     const dx = x - p.x,
