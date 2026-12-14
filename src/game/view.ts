@@ -418,7 +418,19 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
             goal.y = -1 + u + 2.4 * Math.sin(u * Math.PI);
           }
           const delta = pos.distanceTo(goal);
-          pos.lerp(goal, delta > 4 ? 1 : 1 - Math.exp(-dt * (self ? 27 : 16)));
+          // Near contact, give both runners the same short smoothing delay.
+          // Otherwise a remote runner can visibly lag inside the local one.
+          const close = display.people.some(
+            (q) =>
+              q.id !== p.id &&
+              !q.out &&
+              !q.rank &&
+              !q.respawn &&
+              (q.x - p.x) ** 2 + (q.s - p.s) ** 2 + (q.y - p.y) ** 2 <
+                (2 * C.bodyRadius + 0.35) ** 2
+          );
+          const chase = close ? 36 : self ? 27 : 16;
+          pos.lerp(goal, delta > 4 ? 1 : 1 - Math.exp(-dt * chase));
           const y = surface(display, pos.x, -pos.z)[1];
           a.shadow.visible = y > -5 || mode === 1;
           a.shadow.position.set(pos.x, (y < -5 ? -1 : y) + 0.026, pos.z);

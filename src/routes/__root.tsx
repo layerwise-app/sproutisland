@@ -34,7 +34,11 @@ export const Route = createRootRouteWithContext<{
         : []),
       ...seo({ title: site.name, description: site.description }).meta
     ],
-    links: [{ rel: 'icon', href: '/sprout.svg' }]
+    links: [
+      { rel: 'icon', href: '/favicon.ico', sizes: '16x16 32x32 48x48' },
+      { rel: 'icon', href: '/sprout.svg?v=2', type: 'image/svg+xml', sizes: 'any' },
+      { rel: 'apple-touch-icon', href: '/apple-touch-icon.png', sizes: '180x180' }
+    ]
   }),
   errorComponent: (props) => (
     <RootDocument>

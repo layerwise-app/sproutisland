@@ -1,1 +1,51 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path fill="#27892b" d="M30 21Q5 20 6 6T32 16Q54 -7 58 5T34 21V27H30Z"/><rect x="9" y="21" width="46" height="42" rx="11" fill="#ade739"/><path stroke="#162622" stroke-width="4" stroke-linecap="round" d="M21 36v4m22-4v4"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="leaves" x2="0" y2="1">
+      <stop stop-color="#69c453"/>
+      <stop offset=".23" stop-color="#49ad41"/>
+      <stop offset=".65" stop-color="#2f942e"/>
+      <stop offset=".87" stop-color="#19731d"/>
+      <stop offset="1" stop-color="#115816"/>
+    </linearGradient>
+    <radialGradient id="foot" cx=".46" cy=".77" r=".71">
+      <stop stop-color="#398f30"/>
+      <stop offset=".58" stop-color="#267a23"/>
+      <stop offset="1" stop-color="#0c410d"/>
+    </radialGradient>
+    <radialGradient id="arm" cx=".1" cy=".18" r=".93">
+      <stop stop-color="#cdf977"/>
+      <stop offset=".47" stop-color="#aee649"/>
+      <stop offset=".8" stop-color="#8ec22d"/>
+      <stop offset="1" stop-color="#60971c"/>
+    </radialGradient>
+    <linearGradient id="body" x2="0" y2="1">
+      <stop stop-color="#94c838"/>
+      <stop offset=".055" stop-color="#c8fa6a"/>
+      <stop offset=".28" stop-color="#b0e849"/>
+      <stop offset=".76" stop-color="#a0da3f"/>
+      <stop offset=".9" stop-color="#94cc33"/>
+      <stop offset="1" stop-color="#75a522"/>
+    </linearGradient>
+    <linearGradient id="sides">
+      <stop stop-color="#ecffbd" stop-opacity=".4"/>
+      <stop offset=".12" stop-color="#ecffbd" stop-opacity="0"/>
+      <stop offset=".86" stop-color="#609a17" stop-opacity="0"/>
+      <stop offset=".98" stop-color="#609a17" stop-opacity=".18"/>
+      <stop offset="1" stop-color="#ecffbd" stop-opacity=".3"/>
+    </linearGradient>
+    <path id="face" d="M64 41C102 41 105 43 105 69V86C105 111 102 113 64 113S23 111 23 86V69C23 43 26 41 64 41Z"/>
+  </defs>
+  <g fill="url(#foot)">
+    <path d="M55 109Q58 126 43 126H37C25 126 31 111 40 107Z"/>
+    <path d="M73 109Q70 126 85 126H91C103 126 97 111 88 107Z"/>
+  </g>
+  <path fill="url(#arm)" d="M25 73C2 81 6 104 25 92Z"/>
+  <path fill="url(#arm)" transform="translate(128) scale(-1 1)" d="M25 73C2 81 6 104 25 92Z"/>
+  <use href="#face" fill="url(#body)"/>
+  <use href="#face" fill="url(#sides)"/>
+  <path fill="url(#leaves)" d="M58 42C58 36 57 36 52 36C20 39 8 8 34 5C48 3 60 12 64 23C69 8 82 1 95 2C124 4 105 38 76 35C71 34 70 36 70 42Q64 43 58 42Z"/>
+  <g fill="#1c1920">
+    <ellipse cx="44" cy="71" rx="5" ry="7.5"/>
+    <ellipse cx="84" cy="71" rx="5" ry="7.5"/>
+  </g>
+</svg>

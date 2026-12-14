@@ -32,6 +32,8 @@ export const colors = [
 export const C = {
   dt: 1 / 30,
   speed: 7.6,
+  // The sprout spans 1.31 units across the arms at rest.
+  bodyRadius: 0.67,
   jump: 9.6,
   gravity: 25,
   glide: 1.1,
@@ -698,30 +700,80 @@ export function move(w: World, p: Player, i: Input, h: number) {
   }
 }
 
+// Rounded shoulders let a high jump clear another sprout without a sudden
+// full-width sideways correction when the jumper comes back down.
 export function collide(a: Player, b: Player) {
-  if (
-    a.rank ||
-    b.rank ||
-    a.respawn ||
-    b.respawn ||
-    a.out ||
-    b.out ||
-    Math.abs(a.y - b.y) > 1
-  )
-    return;
+  if (a.rank || b.rank || a.respawn || b.respawn || a.out || b.out) return 0;
   const x = a.x - b.x,
-    s = a.s - b.s,
-    d = Math.hypot(x, s);
-  if (d >= 0.956) return;
-  const dx = d ? x / d : 1,
-    ds = d ? s / d : 0,
-    f = (0.956 - d) * 0.38;
-  a.x += dx * f;
-  b.x -= dx * f;
-  a.s += ds * f;
-  b.s -= ds * f;
+    s = a.s - b.s;
+  const width = 2 * C.bodyRadius;
+  const d2 = x * x + s * s;
+  if (d2 >= width * width) return 0;
+  const shoulder = Math.max(0, Math.abs(a.y - b.y) - 0.72) / 0.46;
+  const span2 = width * width * (1 - shoulder * shoulder);
+  if (d2 >= span2) return 0;
+  const d = Math.sqrt(d2);
+  const depth = Math.sqrt(span2) - d;
+  // Simultaneous respawns can share an exact centre. Choose the same
+  // separation axis on the host and in prediction, even for a reversed pair.
+  let dx: number, ds: number;
+  if (d > 1e-7) {
+    dx = x / d;
+    ds = s / d;
+  } else {
+    const angle = (Math.min(a.id, b.id) * 31 + Math.max(a.id, b.id)) * 2.399963;
+    const sign = a.id < b.id ? -1 : 1;
+    dx = sign * Math.cos(angle);
+    ds = sign * Math.sin(angle);
+  }
+  const shift = depth * 0.5;
+  a.x += dx * shift;
+  b.x -= dx * shift;
+  a.s += ds * shift;
+  b.s -= ds * shift;
+  // Share the closing speed, preserving tangential motion for sliding past.
+  const closing = (b.vx - a.vx) * dx + (b.vs - a.vs) * ds;
+  if (closing > 0) {
+    // Equal masses with a small rebound. Count a hard bump for audio and
+    // particles, but don't stun runners for normal shoulder contact.
+    const impulse = (closing * (1 + 0.06)) / 2;
+    a.vx += dx * impulse;
+    a.vs += ds * impulse;
+    b.vx -= dx * impulse;
+    b.vs -= ds * impulse;
+    if (closing > C.speed * 0.75 && !a.dive && !b.dive && !a.stun && !b.stun) {
+      a.bumps++;
+      b.bumps++;
+    }
+  }
   if (a.dive || a.stun > 0.31) hit(b, -dx * 5, -ds * 5, 3.5, 0.27);
   if (b.dive || b.stun > 0.31) hit(a, dx * 5, ds * 5, 3.5, 0.27);
+  return depth;
+}
+
+function resolveCrowd(w: World) {
+  const people = w.people;
+  // One correction can push a neighbour into a third player. Only crowded
+  // groups need repeated passes, and these never advance the physics clock.
+  for (let pass = 0; pass < 12; pass++) {
+    let depth = 0;
+    for (let j = 1; j < people.length; j++)
+      for (let k = 0; k < j; k++)
+        depth = Math.max(depth, collide(people[j], people[k]));
+    if (!pass && !depth) return;
+    if (depth < 0.001) break;
+  }
+  // move() sampled the floor before the shove. Drop support immediately,
+  // keeping normal coyote time but never carrying riders off a moving pad.
+  for (const p of people) {
+    if (p.ground < 0 || p.out || p.rank || p.respawn) continue;
+    const [tile, y] = surface(w, p.x, p.s);
+    if (tile < 0 || Math.abs(y - p.y) > 0.25) p.ground = -1;
+    else {
+      p.ground = tile;
+      p.y = y;
+    }
+  }
 }
 export function nextRound(w: World, round: number) {
   const route = w.route,
@@ -1067,9 +1119,7 @@ export function tick(w: World, inputs: Map<number, Input>, preview = false) {
       )
         p.rank = w.order.push(p.id);
     });
-    w.people.forEach((p, j) => {
-      for (let k = 0; k < j; k++) collide(p, w.people[k]);
-    });
+    resolveCrowd(w);
     if (!preview && w.round === 4 && resolveFinal(w, before)) return;
   }
   if (
