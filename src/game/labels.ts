@@ -1,6 +1,6 @@
 import { T } from './art.ts';
 import { runnerName } from './names.ts';
-import { colors, type Player } from './sim.ts';
+import type { Player } from './sim.ts';
 
 type Rect = { x: number; y: number; half: number };
 export function nameplates(parent: HTMLElement) {
@@ -56,8 +56,8 @@ export function nameplates(parent: HTMLElement) {
         )
           continue;
         const name = runnerName(p, en);
-        const size = w < 700 ? 11 : 13;
-        const half = Math.ceil((width(name) * size) / 26) + 18;
+        const size = w < 700 ? 12 : 14;
+        const half = Math.ceil((width(name) * size) / 26) + 6;
         const x = Math.min(w - half, Math.max(half, (1 + point.x) * w * 0.5));
         let y = Math.round((1 - point.y) * h * 0.5) - 14;
         if (
@@ -95,10 +95,7 @@ export function nameplates(parent: HTMLElement) {
           el.style.fontSize = size + 'px';
           el.style.width = half * 2 + 'px';
           el.style.height = '22px';
-          const dot = document.createElement('i');
-          dot.style.background = colors[p.color];
-          el.appendChild(dot);
-          el.appendChild(document.createTextNode(name));
+          el.textContent = name;
           parent.appendChild(el);
           labels.set(p.id, el);
         }

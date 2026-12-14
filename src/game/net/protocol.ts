@@ -1,6 +1,6 @@
 import type { Input, Player, Snapshot, World } from '../sim.ts';
 
-export const version = 1;
+export const version = 2;
 export type Reason =
   | 'full'
   | 'version'

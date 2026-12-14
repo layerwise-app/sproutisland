@@ -315,12 +315,6 @@ button.blue {
   font-size: 13px;
   white-space: nowrap;
 }
-.seats i {
-  width: 18px;
-  height: 18px;
-  border-radius: 6px;
-  flex: none;
-}
 .toast,
 .status,
 .hud b,
@@ -455,11 +449,6 @@ button.blue {
   border: 8px solid transparent;
   border-top: 10px solid white;
 }
-.runner-pin.watching {
-  color: white;
-  background: #43567c;
-  font-size: 12px;
-}
 .runner-pin.danger {
   background: #db2d1c;
   color: white;
@@ -561,12 +550,6 @@ button.blue {
   gap: 7px;
   white-space: nowrap;
 }
-.duel-score i {
-  width: 15px;
-  height: 15px;
-  border: 1.5px solid white;
-  border-radius: 5px;
-}
 .duel-score strong {
   font-size: 20px;
   color: #ffdb44;
@@ -595,7 +578,6 @@ button.blue {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.duel-score i,
 .duel-score strong {
   flex: none;
 }
@@ -622,24 +604,41 @@ button.blue {
   left: 0;
   box-sizing: border-box;
   white-space: nowrap;
-  gap: 5px;
   line-height: 1;
-  color: #fff;
-  background: #09334cd9;
-  border: 1px solid #ffffff89;
-  box-shadow: 0 1px 3px #06395138;
-  border-radius: 15px;
+  color: white;
+  font-weight: 800;
+  text-shadow:
+    0 1px 3px #072645,
+    0 1px 5px #072645,
+    0 0 2px #072645;
   will-change: transform;
 }
 .nameplates span[hidden] {
   display: none;
 }
-.nameplates i {
-  width: 0.7em;
-  height: 0.7em;
-  border-radius: 50%;
-  border: 1px solid #fff9;
-}
 .runner-pin {
   white-space: nowrap;
+}
+.runner-pin.watching {
+  color: white;
+  font-size: 14px;
+  background: transparent;
+  border: 0;
+  text-shadow:
+    0 1px 3px #072645,
+    0 1px 5px #072645;
+  filter: none;
+}
+.runner-pin.watching::after {
+  display: none;
+}
+.result .seats strong {
+  min-width: 1.5em;
+  text-align: center;
+  color: #137a90;
+}
+.result .seats > div {
+  background: none;
+  border-radius: 0;
+  border-bottom: 1px solid #13334c18;
 }

@@ -1,7 +1,21 @@
+import { networkInterfaces } from 'node:os';
 import { chromium } from 'playwright-core';
 import assert from 'node:assert/strict';
 const root = process.env.GAME_URL || 'http://127.0.0.1:52061/';
 const release = process.argv.includes('--release');
+// Both Chrome processes run here. Resolve incoming .local host candidates
+// in the fixture when multicast DNS isn't available on the test machine.
+// By default ICE discovery is left entirely to the browser.
+const address = !process.argv.includes('--local')
+  ? undefined
+  : Object.values(networkInterfaces())
+      .flat()
+      .find(
+        (entry) =>
+          entry?.family === 'IPv4' &&
+          !entry.internal &&
+          /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(entry.address)
+      )?.address;
 const transport = [];
 const browsers = [],
   pages = [],
@@ -53,11 +67,26 @@ const open = async (i) => {
   await p.exposeFunction('observeFrame', (frame) =>
     receive(frame, i ? 'WebRTC' : 'host')
   );
-  await p.addInitScript(() => {
+  await p.addInitScript((localAddress) => {
+    if (localAddress) {
+      const add = RTCPeerConnection.prototype.addIceCandidate;
+      RTCPeerConnection.prototype.addIceCandidate = function (candidate) {
+        if (candidate?.candidate?.includes(' typ host ')) {
+          const data = candidate.toJSON?.() ?? { ...candidate };
+          data.candidate = data.candidate.replace(
+            / [a-z0-9-]+\.local /i,
+            ' ' + localAddress + ' '
+          );
+          return add.call(this, data);
+        }
+        return add.call(this, candidate);
+      };
+    }
+
     window.addEventListener('sprout-frame', (event) =>
       window.observeFrame(event.detail)
     );
-  });
+  }, address);
   await p.goto(root + (i ? '?webgl&stats' : '?stats'));
   await p.waitForSelector('canvas[data-fps]', { timeout: 30000 });
   console.log(i, await p.locator('canvas').getAttribute('data-backend'));
@@ -76,6 +105,7 @@ async function steer(i, dir) {
     }
 }
 async function drive(i, round) {
+  const map = state[i].route[round - 1];
   let prev,
     step = 0;
   const deadline = Date.now() + 135000;
@@ -106,29 +136,29 @@ async function drive(i, round) {
     let x = 0,
       s = 1,
       j = false;
-    if (round === 1 && p.cp >= 2) {
+    if (map === 1 && p.cp >= 2) {
       const go = botInput(w, p);
       x = go.x;
       s = go.s;
       j = go.j || go.g;
-    } else if (round === 1) {
+    } else if (map === 1) {
       if (!p.cp) {
         x = -3.6 - p.x;
-        j = (p.ground === 3 && p.s > 16.4) || (p.ground === 0 && p.s > 2.93);
+        j = (p.gmap === 3 && p.s > 16.4) || (p.gmap === 0 && p.s > 2.93);
       } else {
-        if (p.ground === 1) step = 0;
+        if (p.gmap === 1) step = 0;
         if (p.ground >= 7) step = p.ground - 6;
         const target = [31.6, 36.2, 40.8, 45.4, 52][step];
         x = (step < 2 ? -0.64 : 0.4) - p.x;
-        if (p.ground === 1 && Math.abs(x) > 1.13) s = 0.04;
-        else if (p.ground === 1 && p.s < 25.58) s = 1;
+        if (p.gmap === 1 && Math.abs(x) > 1.13) s = 0.04;
+        else if (p.gmap === 1 && p.s < 25.58) s = 1;
         else {
           j = p.ground >= 0 && p.ground !== 2;
           s = target - p.s - p.vs * 0.14;
         }
       }
       x -= p.vx * 0.14;
-    } else if (round === 2) {
+    } else if (map === 2) {
       const orange = fruit(w.t).find((a) => a.s >= p.s - 0.4 && a.s < p.s + 20);
       x = road(p.s + 2.9) + (orange?.gap ?? 0) - p.x - p.vx * 0.13;
       if ((p.s > 50 && p.s < 63) || p.s >= 102) {
@@ -136,12 +166,17 @@ async function drive(i, round) {
         x = go.x - p.vx * 0.18;
         j = go.j || go.g;
       }
-    } else if (round === 3) {
+    } else if (map === 3) {
       const go = botInput(w, p);
       x = go.x;
       s = go.s;
-      if (p.ground === 0 || p.ground === 4) s = 1;
+      if (p.gmap === 0 || p.gmap === 4) s = 1;
       j = go.j || go.g;
+    } else if (map >= 5 && map <= 7) {
+      const act = botInput(w, p);
+      x = act.x;
+      s = act.s;
+      j = act.j || act.g;
     } else {
       const act = botInput(w, p);
       x = act.x - p.vx * 0.18;
@@ -204,10 +239,16 @@ async function play() {
   await until(
     () => state.length === 2 && state.every((w) => w?.phase === 'run')
   );
+  const route = state[0].route;
+  console.log('route', route);
+  assert.equal(new Set(route).size, 4);
+  assert(route.slice(0, 3).every((id) => [1, 2, 3, 5, 6, 7].includes(id)));
+  assert([4, 8].includes(route[3]));
   const entrants = state[0].people;
   assert.equal(new Set(entrants.map((p) => p.color)).size, 16);
   assert.equal(new Set(entrants.map((p) => p.name)).size, 16);
   function checkRoster() {
+    for (const w of state) assert.deepEqual(w.route, route);
     for (const w of state)
       for (const p of w.people) {
         const original = entrants.find((a) => a.id === p.id);
@@ -227,6 +268,17 @@ async function play() {
       pages.map((p) => p.locator('.nameplates span:visible').count())
     )
   );
+  for (const page of pages) {
+    assert.equal(await page.locator('.nameplates i').count(), 0);
+    const plain = await page
+      .locator('.nameplates span:visible')
+      .first()
+      .evaluate((el) => [
+        getComputedStyle(el).backgroundColor,
+        getComputedStyle(el).borderTopWidth
+      ]);
+    assert.deepEqual(plain, ['rgba(0, 0, 0, 0)', '0px']);
+  }
   const botNames = (w) => w.people.filter((p) => p.bot).map((p) => p.name);
   const roster = botNames(state[0]);
   assert.equal(roster.length, 14);
@@ -234,7 +286,7 @@ async function play() {
   assert(roster.every((name) => name && !/\d/.test(name)));
   assert.deepEqual(botNames(state[1]), roster);
   console.log('identical names', roster.join(', '));
-  if (release) {
+  if (release || route[0] !== 1) {
     const start = Promise.all([drive(0, 1), drive(1, 1)]);
     await screenshot('start');
     await until(
@@ -249,7 +301,10 @@ async function play() {
     for (const h of history)
       for (let i = 0; i < 2; i++)
         assert(
-          [...h.values()].some((w) => w.people[i].s > 3 && w.people[i].y > 1)
+          [...h.values()].some(
+            (w) =>
+              w.people[i].s > 3 && w.people[i].ground < 0 && w.people[i].vy > 0
+          )
         );
     console.log(
       'both saw both runners jumping',
@@ -363,7 +418,7 @@ async function play() {
       await a.locator('canvas').getAttribute('data-fps'),
       await b.locator('canvas').getAttribute('data-fps')
     );
-    if (r === 1) {
+    if (route[r] === 2) {
       const shots = [
         [15, 'citrus'],
         [39, 'valley'],
@@ -379,7 +434,7 @@ async function play() {
         await wait(45);
       }
     }
-    if (r === 2) {
+    if (route[r] === 3) {
       await until(
         () =>
           state[0].people.some((p) => p.cp === 2) || state[0].phase === 'score',
@@ -432,6 +487,9 @@ async function play() {
   assert.equal(new Set(state[0].people.map((p) => p.color)).size, 16);
   assert.notDeepEqual(botNames(state[0]), roster);
   assert.deepEqual(botNames(state[1]), botNames(state[0]));
+  assert.deepEqual(state[0].route, state[1].route);
+  assert(!route.includes(state[0].route[0]));
+  console.log('new route', state[0].route);
   console.log('rematch', code, 'new roster', botNames(state[0]).join(', '));
 }
 async function controls() {
@@ -440,6 +498,19 @@ async function controls() {
   await p.getByText('创建房间').click();
   await p.getByText('开始比赛').click();
   await until(() => state[0]?.phase === 'run');
+  const first = state[0].route[0];
+  if (first !== 1) {
+    await p.keyboard.press('Space');
+    await until(() => who(0).ground < 0 && who(0).vy > 0);
+    await key(0, 'Space', true);
+    await until(() => who(0).flying);
+    await p.keyboard.press('Shift');
+    await until(() => who(0).used);
+    await key(0, 'Space', false);
+    await until(() => who(0).slide > 0);
+    console.log('browser controls passed', first);
+    return;
+  }
   await key(0, 'w', true);
   await until(() => who(0).s > 2.88);
   await key(0, 'Space', true);

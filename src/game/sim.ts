@@ -1,3 +1,16 @@
+import {
+  course,
+  raceTile,
+  stations,
+  gridIndex,
+  sinkTime,
+  belts,
+  beltSpeed,
+  shuttleX,
+  hazards,
+  steerCourse,
+  frost
+} from './courses.ts';
 export const colors = [
   '#aff044',
   '#ff785b',
@@ -103,6 +116,7 @@ export function world() {
   return {
     t: 0,
     round: 1,
+    route: [1, 2, 3, 4],
     phase: 'lobby' as 'lobby' | 'ready' | 'run' | 'score' | 'end',
     timer: 0,
     people: [] as Player[],
@@ -146,7 +160,7 @@ export const padHeight = (a: number) =>
     ? 0
     : -1.6 * clamp(Math.min(a - C.sink, 3.5 - a) / 0.3, 0, 1);
 export const waveX = (t: number) => ((t % C.wave) / C.wave) * 26 - 13;
-export const lines = [0, 102, 204, 144];
+export const lines = [0, 102, 204, 144, 0, 152, 152, 152, 0];
 export const ferries = [61, 67, 82, 88, 94];
 export const boatX = (i: number, t: number, lane: number) =>
   lane * 3.05 + Math.sin(t * (i < 2 ? 1.28 : 1.72) + i * 2.34) * 1.77;
@@ -209,7 +223,18 @@ export const turnSpeed = (w: World) =>
     ? Math.max(2.86, 4.75 - w.t * 0.11)
     : Math.max(3.25, 6.8 - w.t * 0.145));
 export function surface(w: World, x: number, s: number): [number, number] {
-  if (w.round === 2) {
+  const id = course(w);
+  if (id === 8) {
+    const tile = gridIndex(x, s);
+    return tile >= 0 && (w.phase === 'end' || w.t < sinkTime(tile, w))
+      ? [tile, 0]
+      : [-1, -50];
+  }
+  if (id >= 5) {
+    const tile = raceTile(id, x, s, w.t);
+    return tile < 0 ? [-1, -50] : [tile, 0];
+  }
+  if (course(w) === 2) {
     const dx = x - road(s);
     if (s < -5 || s > 211 || inTrench(s)) return [-1, -50];
     if (s > 51 && s < 74 && dx > 6.64 && dx < 12.7)
@@ -219,7 +244,7 @@ export function surface(w: World, x: number, s: number): [number, number] {
       return [0, hill(s)];
     return [-1, -50];
   }
-  if (w.round === 3) {
+  if (course(w) === 3) {
     for (const [i, z] of cloudPath.entries()) {
       if (
         deck(i)
@@ -230,7 +255,7 @@ export function surface(w: World, x: number, s: number): [number, number] {
     }
     return [-1, -50];
   }
-  if (w.round === 4) {
+  if (course(w) === 4) {
     const r = Math.hypot(x, s),
       i = petal(x, s);
     if (r <= 2.13) return [12, 0];
@@ -268,7 +293,7 @@ export function surface(w: World, x: number, s: number): [number, number] {
 }
 export function machines(w: World, h: number) {
   w.t += h;
-  if (w.round === 4) {
+  if (course(w) === 4) {
     w.bar += h * turnSpeed(w);
     if (w.dropped.length === 10) {
       w.tip = Math.min(0.59, w.tip + h * 0.042);
@@ -292,7 +317,7 @@ export function machines(w: World, h: number) {
     }
     return;
   }
-  if (w.round === 2 || w.round === 3) return;
+  if (course(w) !== 1) return;
   const torque = w.people.reduce(
     (v, p) => v + (p.ground === 3 && !p.out ? 13 - p.s : 0),
     0
@@ -302,7 +327,11 @@ export function machines(w: World, h: number) {
   if (Math.abs(w.tilt) === 0.188) w.omega = 0;
 }
 export const respawnS = (round: number, cp: number) =>
-  [[1], [1, 25, 52, 74], [1, 36, 102, 154], [1, 32, 70, 109]][round]?.[cp] ?? 1;
+  round >= 5
+    ? stations[cp] || 1
+    : ([[1], [1, 25, 52, 74], [1, 36, 102, 154], [1, 32, 70, 109]][round]?.[
+        cp
+      ] ?? 1);
 function reset(w: World, p: Player) {
   const { id, name, color, bot, cp, best, at, seq } = p;
   Object.assign(p, player(id, name, color, bot), {
@@ -311,11 +340,11 @@ function reset(w: World, p: Player) {
     at,
     seq,
     x: ((Math.abs(id) % 5) - 2) * 1.25,
-    s: respawnS(w.round, cp),
+    s: respawnS(course(w), cp),
     safe: 1
   });
-  if (w.round === 2) p.x = road(p.s);
-  if (w.round === 1 && cp === 3) p.x = id % 2 ? 3 : -3;
+  if (course(w) === 2) p.x = road(p.s);
+  if (course(w) === 1 && cp === 3) p.x = id % 2 ? 3 : -3;
   [p.ground, p.y] = surface(w, p.x, p.s);
   p.drum = p.ground;
 }
@@ -360,18 +389,25 @@ export function move(w: World, p: Player, i: Input, h: number) {
     'slip'
   ] as const)
     p[k] = Math.max(0, p[k] - h);
+  const map = course(w);
+  if (p.ground >= 0 && map === 5) {
+    const belt = belts.findIndex((z) => Math.abs(p.s - z) < 3.15);
+    if (belt >= 0) p.x += beltSpeed(belt) * h;
+  }
+  if (map === 7 && p.ground > 0)
+    p.x += shuttleX(p.ground - 1, w.t) - shuttleX(p.ground - 1, w.t - h);
   const can = !p.stun && !p.slide && !p.slip;
   const length = Math.hypot(i.x, i.s),
     x = i.x / Math.max(length, 1),
     s = i.s / Math.max(length, 1);
-  if (w.round === 3 && p.ground >= 0)
+  if (course(w) === 3 && p.ground >= 0)
     p.x += drumX(p.ground, w.t) - drumX(p.ground, w.t - h);
-  if (w.round === 1 && p.ground >= 12 && p.ground < 22) {
+  if (course(w) === 1 && p.ground >= 12 && p.ground < 22) {
     const index = Math.floor((p.ground - 12) / 2),
       lane = p.ground % 2 ? 1 : -1;
     p.x += boatX(index, w.t, lane) - boatX(index, w.t - h, lane);
   }
-  if (w.round === 3 && p.ground < 0)
+  if (course(w) === 3 && p.ground < 0)
     p.x += h * crosswind(p.s) * (p.flying ? 1.23 : 1);
   if (i.j && can) p.buffer = C.buffer;
   if (p.ground >= 0) {
@@ -381,9 +417,9 @@ export function move(w: World, p: Player, i: Input, h: number) {
   }
   if (can && p.buffer && p.grace && !p.used) {
     const lift =
-      w.round === 3 && launchDrum(p.ground)
+      course(w) === 3 && launchDrum(p.ground)
         ? C.spring
-        : w.round === 1 && p.ground === 3
+        : course(w) === 1 && p.ground === 3
           ? clamp((p.s - 13) * w.omega * 1.7, 0, 6)
           : 0;
     p.vy = C.jump + lift;
@@ -400,7 +436,7 @@ export function move(w: World, p: Player, i: Input, h: number) {
       p.vx = Math.sin(p.face) * C.dive;
       p.vs = Math.cos(p.face) * C.dive;
     } else {
-      const accel = (p.ground < 0 ? 32 : 67) * h;
+      const accel = (p.ground < 0 ? 32 : map === 6 && frost(p.s) ? 21 : 67) * h;
       p.vx = approach(p.vx, x * C.speed, accel);
       p.vs = approach(p.vs, s * C.speed, accel);
     }
@@ -420,7 +456,7 @@ export function move(w: World, p: Player, i: Input, h: number) {
     p.glide -= h;
     p.vy = Math.max(p.vy - C.gravity * h, -2.95);
   } else p.vy -= C.gravity * h;
-  if (w.round === 2) {
+  if (course(w) === 2) {
     const dx = p.x - road(p.s);
     if (
       p.ground < 0 &&
@@ -446,7 +482,7 @@ export function move(w: World, p: Player, i: Input, h: number) {
       p.vs = -10;
     }
   }
-  if (w.round === 4) {
+  if (course(w) === 4) {
     if (w.gust > 0 && w.gust <= 1.45) p.x += w.dir * h * 5.55;
     if (p.ground !== -1 && w.tip) {
       const v = (h * w.tip * 21) / Math.max(1, Math.hypot(p.x, p.s));
@@ -456,7 +492,7 @@ export function move(w: World, p: Player, i: Input, h: number) {
   }
   p.x += p.vx * h;
   p.s += p.vs * h;
-  if (w.round === 2) {
+  if (course(w) === 2) {
     const dx = p.x - road(p.s);
     if (
       p.y < hill(p.s) + 0.55 &&
@@ -533,7 +569,13 @@ export function move(w: World, p: Player, i: Input, h: number) {
       p.dive = 0;
       p.used = false;
     }
-    if (w.round === 3) {
+    if (map >= 5 && map <= 7) {
+      if (p.cp < 3 && tile === 0 && p.s >= stations[p.cp + 1]) p.cp++;
+      if (p.s > p.best) {
+        p.best = p.s;
+        p.at = w.t;
+      }
+    } else if (course(w) === 3) {
       p.drum = tile;
       const mark = [0, 4, 9, 14].indexOf(tile);
       if (mark === p.cp + 1) p.cp = mark;
@@ -541,13 +583,13 @@ export function move(w: World, p: Player, i: Input, h: number) {
         p.best = p.s;
         p.at = w.t;
       }
-    } else if (w.round === 2) {
+    } else if (course(w) === 2) {
       if (p.s >= [36, 102, 154][p.cp]) p.cp++;
       if (p.s > p.best) {
         p.best = p.s;
         p.at = w.t;
       }
-    } else if (w.round === 1) {
+    } else if (course(w) === 1) {
       if (tile >= 4 && tile <= 6 && w.t - w.pads[tile - 4] > 3.5)
         w.pads[tile - 4] = w.t;
       if (tile === [1, 2, 11][p.cp]) p.cp++;
@@ -557,14 +599,15 @@ export function move(w: World, p: Player, i: Input, h: number) {
       }
     }
   } else p.y += p.vy * h;
-  if (w.round === 3) {
+  if (map >= 5) return hazards(map, w, p, hit);
+  if (course(w) === 3) {
     if (p.y < (p.s > 115 ? -0.9 : -2.7)) {
       p.respawn = 0.67;
       p.bumps++;
     }
     return;
   }
-  if (w.round === 4) {
+  if (course(w) === 4) {
     const r = Math.hypot(p.x, p.s);
     if (r < 2.15 && p.y < 0.5 && p.y > -0.17 && p.vy <= 0) {
       const a = Math.atan2(p.x, p.s);
@@ -604,7 +647,7 @@ export function move(w: World, p: Player, i: Input, h: number) {
     if (p.y < C.line) p.out = true;
     return;
   }
-  if (w.round === 2) {
+  if (course(w) === 2) {
     for (const [n, z] of swings.entries()) {
       if (Math.abs(p.s - z) > 2.04) continue;
       const a = pendulum(n, w.t);
@@ -681,6 +724,8 @@ export function collide(a: Player, b: Player) {
   if (b.dive || b.stun > 0.31) hit(a, dx * 5, ds * 5, 3.5, 0.27);
 }
 export function nextRound(w: World, round: number) {
+  const route = w.route,
+    map = route[round - 1];
   const playersCount = w.people.filter((p) => !p.out).length;
   const players = w.people
     .filter((p) => !p.out)
@@ -688,28 +733,31 @@ export function nextRound(w: World, round: number) {
       const p = player(id, name, color, bot);
       p.seq = seq;
       p.x =
-        round === 1
+        map === 1
           ? [-3.6, -5.43, -1.85, -7, 0.04, 2.1, 4.1, 6.18][index % 8]
           : ((index % 5) - 2) * 2.26;
-      p.s = round === 1 ? (index < 8 ? 1.54 : -1.75) : index < 5 ? 1 : -1.65;
-      if (round === 2) {
+      p.s = map === 1 ? (index < 8 ? 1.54 : -1.75) : index < 5 ? 1 : -1.65;
+      if (map !== 1 && round !== 4) {
+        const cols = map === 3 ? 6 : 7;
+        p.x = ((index % cols) - (Math.min(cols, playersCount) - 1) / 2) * 1.88;
+        p.s = 1 - Math.floor(index / cols) * 1.95;
+      }
+      if (map === 2) {
         p.y = hill(p.s);
         p.x += road(p.s);
       }
-      if (round === 3) {
-        p.x = (index - 2.5) * 1.8;
-        p.s = 1;
-      }
+
       if (round === 4) {
         const a = (index * tau) / playersCount + Math.PI / 6;
         p.x = 6 * Math.sin(a);
         p.s = 6 * Math.cos(a);
-        p.ground = petal(p.x, p.s);
+        p.ground = map === 8 ? gridIndex(p.x, p.s) : petal(p.x, p.s);
         p.face = a + Math.PI;
       }
       return p;
     });
   Object.assign(w, world(), {
+    route,
     people: players,
     offset: round === 4 ? Math.floor(w.t * 30) % 12 : 0,
     round,
@@ -741,7 +789,8 @@ export function botInput(w: World, p: Player) {
     i.j = jump && p.ground >= 0;
     return i;
   };
-  if (w.round === 1 && p.cp >= 2) {
+  if (course(w) >= 5) return steerCourse(course(w), w, p, i);
+  if (course(w) === 1 && p.cp >= 2) {
     const lane = p.id % 2 ? 1 : -1;
     const start = p.cp === 2 ? 0 : 2;
     const next = ferries.findIndex(
@@ -790,7 +839,7 @@ export function botInput(w: World, p: Player) {
     }
     return go;
   }
-  if (w.round === 3) {
+  if (course(w) === 3) {
     const pad = p.ground;
     const pace = ((Math.abs(p.id) * 7) % 11) / 10;
     const bias = ((Math.abs(p.id) % 5) - 2) * 0.42;
@@ -844,7 +893,7 @@ export function botInput(w: World, p: Player) {
       go.g = true;
     return go;
   }
-  if (w.round === 4) {
+  if (course(w) === 4) {
     const tile = petal(p.x, p.s),
       bad = warning(w);
     const angle = Math.atan2(p.x, p.s),
@@ -869,7 +918,7 @@ export function botInput(w: World, p: Player) {
           pulse(w) < Math.hypot(p.x, p.s))
     );
   }
-  if (w.round === 2) {
+  if (course(w) === 2) {
     const skill = (Math.abs(p.id) * 13) % 17;
     if (p.s >= 102) {
       const gap = trenches.find((z) => z >= p.s - 2.5);
@@ -1011,8 +1060,9 @@ export function tick(w: World, inputs: Map<number, Input>, preview = false) {
       if (
         !p.rank &&
         p.cp === 3 &&
-        p.s >= lines[w.round] &&
-        p.ground === [-1, 22, 0, 18][w.round] &&
+        w.round < 4 &&
+        p.s >= lines[course(w)] &&
+        p.ground === (course(w) === 1 ? 22 : course(w) === 3 ? 18 : 0) &&
         w.order.length < quota(w)
       )
         p.rank = w.order.push(p.id);
@@ -1056,7 +1106,7 @@ function startBoard(w: World, players: Player[], duel: boolean) {
       x,
       s,
       face: a + Math.PI,
-      ground: petal(x, s)
+      ground: course(w) === 8 ? gridIndex(x, s) : petal(x, s)
     });
   });
 }
@@ -1095,6 +1145,10 @@ export function resolveFinal(w: World, before: Player[]) {
     );
     w.order = [w.winner];
     w.phase = 'end';
+    return true;
+  }
+  if (course(w) === 8) {
+    startBoard(w, before, w.duel);
     return true;
   }
   w.offset = 0;

@@ -175,6 +175,7 @@ test('two clients stay in sync through four rounds, finals and rematch', async (
   assert.deepEqual(host.read(), guest.read());
   assert.equal(guest.read().w.phase, 'ready');
   assert.equal(guest.read().w.round, 1);
+  assert(!result.route.includes(guest.read().w.route[0]));
   assert.equal(guest.read().w.people.filter((p) => !p.bot).length, 2);
   room.close();
 });

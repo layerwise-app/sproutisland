@@ -47,13 +47,21 @@ const white = '#fffaf1',
   leaf = '#65bb22';
 export function sky(scene: T.Scene, round: number) {
   const stops =
-    round === 4
-      ? ['#fb8ba9', '#ffd392', '#e9a7d9', '#b180cc']
-      : round === 3
-        ? ['#7255e3', '#97d2ff', '#ffe1fd', '#a89cfa']
-        : round === 2
-          ? ['#75abff', '#ffcdb8', '#ffe8bd', '#fd9689']
-          : ['#189bf9', '#79dfff', '#fffadc', '#c0faff'];
+    round === 8
+      ? ['#0d1349', '#6825b7', '#f15cc4', '#271970']
+      : round === 7
+        ? ['#141044', '#282464', '#954ac2', '#241759']
+        : round === 6
+          ? ['#239deb', '#82efff', '#efffff', '#c9ebff']
+          : round === 5
+            ? ['#8563f4', '#ffb5d7', '#ffdebc', '#fc9ddc']
+            : round === 4
+              ? ['#fb8ba9', '#ffd392', '#e9a7d9', '#b180cc']
+              : round === 3
+                ? ['#7255e3', '#97d2ff', '#ffe1fd', '#a89cfa']
+                : round === 2
+                  ? ['#75abff', '#ffcdb8', '#ffe8bd', '#fd9689']
+                  : ['#189bf9', '#79dfff', '#fffadc', '#c0faff'];
   scene.background = texture(8, 512, (c) => {
     const grad = c.createLinearGradient(0, 0, 0, 512);
     [0, 0.29, 0.51, 1].forEach((n, i) => grad.addColorStop(n, stops[i]));
@@ -61,13 +69,19 @@ export function sky(scene: T.Scene, round: number) {
     c.fillRect(0, 0, 8, 512);
   });
   scene.fog = new T.FogExp2(
-    round === 4
-      ? '#ffc5cf'
-      : round === 3
-        ? '#ead9ff'
-        : round === 2
-          ? '#ffe1ce'
-          : '#b6efff',
+    round >= 7
+      ? '#7347bd'
+      : round === 5
+        ? '#ffcdda'
+        : round === 6
+          ? '#edffff'
+          : round === 4
+            ? '#ffc5cf'
+            : round === 3
+              ? '#ead9ff'
+              : round === 2
+                ? '#ffe1ce'
+                : '#b6efff',
     round === 0 ? 0.011 : 0.009
   );
 }

@@ -1,3 +1,5 @@
+import { course, tileRisk, surge, belts } from './courses.ts';
+import { newCourse } from './worlds.ts';
 import { prediction } from './prediction.ts';
 import { nameplates } from './labels.ts';
 import { runnerName } from './names.ts';
@@ -189,13 +191,15 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
       };
     } else {
       const step =
-        mode === 2
-          ? orchard(stage, opts.quality !== 'performance', camera)
-          : mode === 4
-            ? bloom(stage)
-            : mode === 3
-              ? cloudCourse(stage)
-              : lagoon(stage, opts.quality !== 'performance');
+        mode >= 5
+          ? newCourse(stage, mode)
+          : mode === 2
+            ? orchard(stage, opts.quality !== 'performance', camera)
+            : mode === 4
+              ? bloom(stage)
+              : mode === 3
+                ? cloudCourse(stage)
+                : lagoon(stage, opts.quality !== 'performance');
       const actors = new Map<number, ReturnType<typeof actor>>();
       function actor(p: Player) {
         const model = sprout(stage),
@@ -232,7 +236,8 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
           finishS: 0
         };
       }
-      camera.fov = mode === 4 ? (small ? 65 : 53) : small ? 69 : 54;
+      camera.fov =
+        mode === 4 || mode === 8 ? (small ? 65 : 53) : small ? 69 : 54;
       const anchor = new T.Vector3(),
         goal = new T.Vector3(),
         eye = new T.Vector3();
@@ -266,7 +271,7 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
                 w.people.find((p) => !p.out && !p.rank) ??
                 w.people[0]);
         if (
-          mode === 4 &&
+          (mode === 4 || mode === 8) &&
           watch &&
           (watch.id !== lastId ||
             (w.phase === 'ready' && latest?.phase === 'run')) &&
@@ -303,6 +308,22 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
               opts.sound('dive', 0.54, 0.78);
           } else if (mode === 3 && crosswind(watch.s)) {
             opts.sound('wind', 0.34);
+          } else if (mode === 8) {
+            if (surge(w).axis !== surge(latest).axis)
+              opts.sound('bell', 0.62, 1.23);
+            if (tileRisk(w, watch) && !tileRisk(latest, watch))
+              opts.sound('alert', 0.68);
+          } else if (
+            mode === 5 &&
+            belts.some(
+              (z) =>
+                Math.abs(watch.s - z) < 3 &&
+                Math.abs(
+                  (latest?.people.find((p) => p.id === watch.id)?.s ?? 0) - z
+                ) >= 3
+            )
+          ) {
+            opts.sound('wind', 0.4);
           } else if (mode === 4) {
             if (w.duel && pulse(w) >= 0 && pulse(latest) < 0)
               opts.sound('bell', 0.79, 1.3);
@@ -351,7 +372,11 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
           sun.color.set(moon ? '#cceaff' : '#ffcf84');
           fill.color.set(moon ? '#e9d0ff' : '#ff89aa');
         }
-        step(display);
+        step(
+          display,
+          display.people.find((p) => p.id === watch?.id)?.s ?? 0,
+          -camera.position.z
+        );
         for (const a of actors.values())
           a.root.visible =
             a.shadow.visible =
@@ -368,7 +393,7 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
             pos = a.root.position;
           a.root.visible = true;
           goal.set(p.x, p.y, -p.s);
-          if (p.rank && mode !== 4 && w.phase === 'run') {
+          if (p.rank && w.round !== 4 && w.phase === 'run') {
             // Carry momentum into the run-out area before switching cameras.
             if (a.coastStart < 0) {
               a.coastStart = t;
@@ -447,6 +472,7 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
             if (p.jet && !before.jet) opts.sound('wind');
             if (p.cp > before.cp || (p.shortcut && !before.shortcut))
               opts.sound('checkpoint');
+            if (land && mode === 7) opts.sound('count', 0.45, 1.15);
             if (land && mode === 3 && launchDrum(p.ground))
               opts.sound('count', 0.75, 1.32);
             if (land && mode === 1 && p.ground >= 3 && p.ground <= 6)
@@ -562,7 +588,7 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
           camera.position.y += 0.78;
           camera.rotation.x -= 0.108;
         }
-        if (mode === 4) {
+        if (mode === 4 || mode === 8) {
           // Keep the active sprout in the lower centre. The initial view faces the
           // hub. After that only the pointer changes yaw so WASD stays consistent.
           zoom += (desiredZoom - zoom) * (1 - Math.exp(-12 * dt));
@@ -587,14 +613,16 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
           const self = watch === me;
           const p = display.people.find((a) => a.id === watch.id);
           const danger =
-            mode === 4 &&
-            p &&
-            w.phase === 'run' &&
-            (sweepDistance(display, p) < turnSpeed(display) * 0.52 ||
-              (w.duel &&
-                Math.abs(pulse(display) - Math.hypot(p.x, p.s) + 1.05) <
-                  1.16)) &&
-            p.ground >= 0;
+            mode === 8 && p
+              ? tileRisk(display, p)
+              : mode === 4 &&
+                p &&
+                w.phase === 'run' &&
+                (sweepDistance(display, p) < turnSpeed(display) * 0.52 ||
+                  (w.duel &&
+                    Math.abs(pulse(display) - Math.hypot(p.x, p.s) + 1.05) <
+                      1.16)) &&
+                p.ground >= 0;
           const label =
             (self ? (opts.en ? 'YOU' : '你') : opts.en ? 'WATCHING' : '观战') +
             ' · ' +
@@ -602,7 +630,7 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
           if (pin.textContent !== label) pin.textContent = label;
           if (pin.hidden) pin.hidden = false;
           pin.classList.toggle('watching', !self);
-          pin.classList.toggle('danger', !!danger);
+          pin.classList.toggle('danger', self && !!danger);
           const x = ((ndc.x + 1) * width) / 2,
             y = Math.max(75, ((1 - ndc.y) * height) / 2 - 9);
           pin.style.transform =
@@ -615,7 +643,7 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
             camera,
             width,
             height,
-            mode !== 4 || w.duel,
+            w.round !== 4 || w.duel,
             {
               x,
               y: y - 13,
@@ -673,7 +701,7 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
     drag = false;
   }
   function wheel(e: WheelEvent) {
-    if (mode !== 4) return;
+    if (mode !== 4 && mode !== 8) return;
     e.preventDefault();
     desiredZoom = clamp(desiredZoom + e.deltaY * 0.001, 0.77, 1.42);
   }
@@ -696,7 +724,7 @@ export async function mount(canvas: HTMLCanvasElement, opts: Client) {
     width = canvas.clientWidth;
     height = canvas.clientHeight;
     const w = opts.frame?.w;
-    const next = w && w.phase !== 'lobby' ? w.round : 0;
+    const next = w && w.phase !== 'lobby' ? course(w) : 0;
     if (!height || !width) return;
     const scale = renderScale(
       width,

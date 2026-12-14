@@ -1,3 +1,4 @@
+import { drawRoute } from '../courses.ts';
 import { assignSeat, fillBots } from '../names.ts';
 import { readMove } from '../moves.ts';
 import {
@@ -131,7 +132,9 @@ export class HostRoom {
         local &&
         ['lobby', 'end'].includes(this.w.phase)
       ) {
+        const route = drawRoute(this.w.phase === 'end' ? this.w.route : []);
         this.w = world();
+        this.w.route = route;
         this.w.people = Array.from(this.members.values(), (m) =>
           player(m.id, m.name, m.color)
         );

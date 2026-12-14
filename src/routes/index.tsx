@@ -1,3 +1,4 @@
+import { course } from '~/game/courses';
 import { runnerName, nickname, drawNickname } from '~/game/names';
 import type { Quality } from '~/game/resolution';
 import '@fontsource/fredoka/latin-600.css';
@@ -22,7 +23,7 @@ export const Route = createFileRoute('/')({
     seo({
       title: 'Sprout Island · 萌芽岛',
       description:
-        '选择你的方块芽，和朋友在线闯过灯塔湾、风车果园、云端跳跳鼓和云顶花盘。',
+        '选择你的方块芽，和朋友在线挑战随机抽取的三条赛道和一场决赛。',
       path: '/'
     }),
   component: Game
@@ -112,13 +113,38 @@ import {
   Bot,
   Wind
 } from 'lucide-react';
-const titles = ['', '睡莲跷跷板', '橘子快跑', '云端跳跳鼓', '最后一瓣'];
+const titles = [
+  '',
+  '睡莲跷跷板',
+  '橘子快跑',
+  '云端跳跳鼓',
+  '最后一瓣',
+  '糖果流水线',
+  '雪岭穿梭',
+  '星际列车',
+  '霓虹棋盘'
+];
+const englishTitles = [
+  '',
+  'Lily Seesaw',
+  'Orange Run',
+  'Cloud Bounce',
+  'Last Petal',
+  'Candy Factory',
+  'Frost Pass',
+  'Star Express',
+  'Neon Grid'
+];
 const goals = [
   '',
   '踩过黄旗码头，躲开横浪，冲向灯塔！',
   '躲开滚橘，跳过风车下的沟壑，跑到山顶！',
   '踩准移动鼓面，在金鼓上起跳，按住空格滑翔！',
-  '跳过扫杆，躲开红叉！剩两人进入三局两胜。'
+  '跳过扫杆，躲开红叉！剩两人进入三局两胜。',
+  '逆着传送带跑，找准压糖机升起的时机，跳过缺口！',
+  '冰面提前转向，穿过每道旗门，跳过雪球！',
+  '瞄准移动列车，按住空格滑翔，避开红色激光！',
+  '跳过冲击波，离开打叉的地板！最后两人三局两胜。'
 ];
 function Game() {
   const [en, english] = useState(false);
@@ -233,6 +259,8 @@ function Game() {
     home = !w || w.phase === 'lobby',
     me = w?.people.find((p) => p.id === api.id),
     host = f?.host === api.id;
+  const map = w ? course(w) : 0,
+    stageNames = en ? englishTitles : titles;
   const alive = w?.people.filter((p) => !p.out && !p.rank) ?? [],
     target = alive.find((p) => p.id === api.watch) ?? alive[0];
   const winner = w?.people.find((p) => p.id === w.winner);
@@ -242,7 +270,7 @@ function Game() {
     : [];
   const progress =
     focus && w && w.round < 4
-      ? Math.max(0, Math.min(100, (100 * focus.s) / lines[w.round]))
+      ? Math.max(0, Math.min(100, (100 * focus.s) / lines[map]))
       : 0;
   function cycle(n: number) {
     api.watch =
@@ -459,7 +487,6 @@ function Game() {
                 <div className="seats">
                   {f.seats.map((m) => (
                     <div key={m.id}>
-                      <i style={{ backgroundColor: colors[m.color] }} />
                       {m.name}
                       {m.id === api.id ? l('（你）', ' (you)') : ''}
                       <small>
@@ -473,8 +500,8 @@ function Game() {
                   ))}
                 </div>
                 <p>
-                  <Bot /> {16 - f.seats.length}{' '}
-                  {l('个空位将由机器人补齐', 'spots will be filled by bots')}
+                  <Bot /> {l('8 关随机抽 4 关', '4 of 8 courses')} ·{' '}
+                  {16 - f.seats.length} {l('个机器人', 'bots')}
                 </p>
                 <small>
                   {l(
@@ -512,15 +539,7 @@ function Game() {
           <div className="hud">
             <b>
               {w.round}/4{' · '}
-              {en
-                ? [
-                    '',
-                    'Lily Seesaw',
-                    'Orange Run',
-                    'Cloud Bounce',
-                    'Last Petal'
-                  ][w.round]
-                : titles[w.round]}
+              {stageNames[map]}
             </b>
             <b>
               {w.round < 4
@@ -577,8 +596,27 @@ function Game() {
                         l('移动鼓', 'Drift'),
                         l('横风上升', 'Crosswind'),
                         l('彩虹冲刺', 'Rainbow Run')
+                      ],
+                      [],
+                      [
+                        l('软糖带', 'Gummy Lane'),
+                        l('焦糖裂谷', 'Caramel Gap'),
+                        l('三色压糖机', 'Sugar Press'),
+                        l('急速烘焙', 'Hot Batch')
+                      ],
+                      [
+                        l('冰湖', 'Ice Lake'),
+                        l('移动旗门', 'Slalom'),
+                        l('滚雪球', 'Snowballs'),
+                        l('终点弯道', 'Final Turn')
+                      ],
+                      [
+                        l('太空港', 'Spaceport'),
+                        l('卫星站', 'Satellite'),
+                        l('星环站', 'Ring Station'),
+                        l('星际快线', 'Hyperdrive')
                       ]
-                    ][w.round][focus.cp]
+                    ][map][focus.cp]
                   }
                 </span>
                 <span>{Math.floor(progress)}%</span>
@@ -590,7 +628,7 @@ function Game() {
                     key={n}
                     className={focus.cp >= n ? 'saved' : ''}
                     style={{
-                      left: (respawnS(w.round, n) / lines[w.round]) * 100 + '%'
+                      left: (respawnS(map, n) / lines[map]) * 100 + '%'
                     }}
                   />
                 ))}
@@ -601,7 +639,6 @@ function Game() {
             <div className="duel-score">
               {duelists.map((p) => (
                 <span key={p.id}>
-                  <i style={{ backgroundColor: colors[p.color] }} />
                   <span className="duel-name">
                     {p.id === api.id ? l('你', 'YOU') : displayName(p)}
                   </span>
@@ -612,20 +649,29 @@ function Game() {
           )}
           {w.phase === 'ready' && (
             <div className="go">
-              {w.duel
+              {w.duel && map === 8
                 ? l(
-                    '先赢两局夺冠！跳过扩散光环和双扫杆。',
-                    'First to two wins! Jump the pulse and both bars.'
+                    '先赢两局夺冠！波速加快，留意脚下红叉。',
+                    'First to two! Jump the faster waves and avoid marked tiles.'
                   )
-                : en
-                  ? [
-                      '',
-                      'Land at the yellow flags, then race past the wave!',
-                      'Dodge the oranges and jump the windmill gap!',
-                      'Jump from gold drums and hold Space to glide!',
-                      'Jump the bars and dodge X petals. Last two duel!'
-                    ][w.round]
-                  : goals[w.round]}
+                : w.duel
+                  ? l(
+                      '先赢两局夺冠！跳过扩散光环和双扫杆。',
+                      'First to two wins! Jump the pulse and both bars.'
+                    )
+                  : en
+                    ? [
+                        '',
+                        'Land at the yellow flags, then race past the wave!',
+                        'Dodge the oranges and jump the windmill gap!',
+                        'Jump from gold drums and hold Space to glide!',
+                        'Jump the bars and dodge X petals. Last two duel!',
+                        'Fight the belts, slip under raised presses and jump the gaps!',
+                        'Steer early on ice, pass every gate and jump the snowballs!',
+                        'Glide to moving cars and dodge the red lasers!',
+                        'Jump waves and leave marked tiles. Last two duel!'
+                      ][map]
+                    : goals[map]}
               <strong>{Math.ceil(w.timer)}</strong>
             </div>
           )}
@@ -633,25 +679,45 @@ function Game() {
             (me && !me.out && !me.rank ? (
               <div className="status">
                 <Wind />
-                {w.round === 3 && crosswind(me.s)
-                  ? crosswind(me.s) > 0
-                    ? l('横风向右 · 向左修正', 'Wind → · Steer left')
-                    : l('横风向左 · 向右修正', 'Wind ← · Steer right')
-                  : w.round === 1 && me.cp === 2
+                {map === 8
+                  ? l(
+                      '红叉即将坠落 · 跳过光波',
+                      'Avoid X tiles · Jump the wave'
+                    )
+                  : map === 7
                     ? l(
-                        '预判渡船落点 · 跳过旋桨',
-                        'Lead the ferry · Jump the oar'
+                        '按住空格滑翔 · 预判列车',
+                        'Hold Space to glide · Lead the train'
                       )
-                    : w.round === 2 && me.cp >= 2
+                    : map === 6
                       ? l(
-                          '绕开苹果 · 箭头处起跳滑翔',
-                          'Dodge apples · Glide at arrows'
+                          '提前转向 · 穿过旗门',
+                          'Steer early · Pass through gates'
                         )
-                      : me.slide
-                        ? l('滑行中', 'Sliding')
-                        : me.used
-                          ? l('冲扑已用', 'Dive used')
-                          : l('Shift　空中冲扑', 'Shift · Air dive')}
+                      : map === 5
+                        ? l(
+                            '避开压糖机 · 跳过缺口',
+                            'Dodge presses · Jump gaps'
+                          )
+                        : map === 3 && crosswind(me.s)
+                          ? crosswind(me.s) > 0
+                            ? l('横风向右 · 向左修正', 'Wind → · Steer left')
+                            : l('横风向左 · 向右修正', 'Wind ← · Steer right')
+                          : map === 1 && me.cp === 2
+                            ? l(
+                                '预判渡船落点 · 跳过旋桨',
+                                'Lead the ferry · Jump the oar'
+                              )
+                            : map === 2 && me.cp >= 2
+                              ? l(
+                                  '绕开苹果 · 箭头处起跳滑翔',
+                                  'Dodge apples · Glide at arrows'
+                                )
+                              : me.slide
+                                ? l('滑行中', 'Sliding')
+                                : me.used
+                                  ? l('冲扑已用', 'Dive used')
+                                  : l('Shift　空中冲扑', 'Shift · Air dive')}
               </div>
             ) : (
               <div className="status">
@@ -690,17 +756,16 @@ function Game() {
               </h2>
               <p>
                 {w.order.length} {l('人晋级', 'qualified')} ·{' '}
-                {en ? 'Next round in ' : ''}
+                {l('下一关', 'Next')} {stageNames[w.route[w.round]]} ·{' '}
                 {Math.ceil(w.timer)}
-                {l(' 秒后进入下一轮', 's')}
+                {l(' 秒', 's')}
               </p>
               <div className="seats">
                 {w.order.map((id, i) => {
                   const p = w.people.find((a) => a.id === id)!;
                   return (
                     <div key={id}>
-                      {i + 1}
-                      <i style={{ backgroundColor: colors[p.color] }} />
+                      <strong>{i + 1}</strong>
                       {displayName(p)} {p.bot && <Bot size={18} />}
                     </div>
                   );
@@ -796,8 +861,8 @@ function Game() {
                 <h2>{l('萌芽岛 · 玩法说明', 'How to play')}</h2>
                 <p>
                   {l(
-                    '16 人出发，10 人进入果园，6 人挑战移动鼓，前 4 名进入双扫杆决赛。滚轮可调整决赛镜头。',
-                    '16 start, 10 reach the orchard, 6 bounce across the clouds and 4 face the twin sweepers. Scroll to zoom in the final!'
+                    '每局从 6 条赛道随机抽 3 条，依次晋级 10 人、6 人和 4 人。决赛随机抽到最后一瓣或霓虹棋盘，滚轮可调整镜头。',
+                    'Race 3 of 6 random courses. The field narrows from 16 to 10, 6 and 4. The final is Last Petal or Neon Grid. Scroll to zoom.'
                   )}
                 </p>
                 <p>
@@ -820,8 +885,8 @@ function Game() {
                 </p>
                 <p>
                   {l(
-                    '每条赛道有三个存档点。过渡船要预判横移，苹果峡谷要助跑滑翔，升降鼓要顶风修正。决赛红叉先掉，双线随后。剩两人时跳过扩散光环，先赢两局夺冠。',
-                    'Hit all three checkpoints. Lead the ferries, glide over ravines and steer into the wind. X drops before stripes. The last two face expanding rings in a best-of-three duel.'
+                    '每条赛道有三个存档点。过渡船要预判横移，苹果峡谷要助跑滑翔，升降鼓要顶风修正。冰面提前转向，压糖机抬起再过，跳向移动列车时按住滑翔。决赛避开红叉，最后两人三局两胜。',
+                    'Hit all three checkpoints. Lead the ferries, glide over ravines and steer into the wind. Steer early on ice, dodge candy presses and glide to moving trains. Avoid X marks in the final. Last two duel for two wins.'
                   )}
                 </p>
                 <div className="resolution">
