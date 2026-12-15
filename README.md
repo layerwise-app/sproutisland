@@ -1,69 +1,93 @@
-# Layerwise project
+# Sprout Island
 
-<a href="https://layerwise.app"><img src="https://layerwise.app/powered-by.png" alt="Powered by Layerwise" width="320" /></a>
+[**Play in your browser**](https://sproutisland.layerwise.site/) · [**Watch First Place**](docs/Sprout-Island-First-Place.mp4?raw=true) (2:31, 720p MP4) · [Game notes in Chinese](SPROUT-ISLAND.md)
 
-This is the starter used for new Layerwise projects. It is a full-stack React
-app built with TanStack Start and deployed to Cloudflare Workers. The template
-includes Better Auth, a D1 database with Drizzle ORM, Tailwind CSS, shadcn/ui,
-and the Layerwise preview bridge.
+Sixteen sprouts line up for a four-round knockout race. Bounce off drums above the clouds, dodge rolling oranges, and spread your leaves to glide across gaps. Make the final four and the race turns into a fight for the last patch of ground.
 
-## Commands
+[![Pip, the coral sprout, on the island’s character selection screen. Open the full match video.](screenshots/first-place-title.jpg)](docs/Sprout-Island-First-Place.mp4?raw=true)
 
-```bash
-pnpm dev
-pnpm check-types
-pnpm build
-pnpm auth:generate
-pnpm db:generate --name <migration_name>
-pnpm db:migrate
-pnpm cf-typegen
-pnpm release
+## Play a match
+
+Use a desktop browser with a keyboard and mouse. You can play solo against bots or invite up to 15 friends. No account is required. Each player can choose English or Chinese in the same room.
+
+1. Pick a nickname and a color, then select **Create room**.
+2. Select **Invite** to copy the link, or share the five-character code for friends to enter under **Join room**.
+3. Select **Start race**. Bots fill the empty spots. Anyone who joins mid-match can spectate and race when the host selects **Play again**.
+
+Keep the host tab open. Refreshing it or leaving closes the room for everyone. If a guest disconnects, they have 15 seconds to reconnect in the same tab before a bot takes over.
+
+| Control          | Action                                                                |
+| ---------------- | --------------------------------------------------------------------- |
+| W, A, S, D       | Move relative to the camera.                                          |
+| Mouse drag       | Turn the camera.                                                      |
+| Space            | Jump. Hold as you descend to glide, then release to fold your leaves. |
+| Shift            | Dive once per jump. Allow half a second to slide on landing.          |
+| Mouse wheel      | Zoom in or out in either final.                                       |
+| On-screen arrows | Switch between racers while spectating.                               |
+
+## First Place
+
+Follow Pip from the starting line to the podium in the [full match recording](docs/Sprout-Island-First-Place.mp4). Turn on the English subtitle track for Pip’s commentary. The championship duel starts at **2:00**.
+
+|                                        0:02 · Cloud Bounce                                        |                                          0:33 · Orange Run                                           |
+| :-----------------------------------------------------------------------------------------------: | :--------------------------------------------------------------------------------------------------: |
+| ![Pip jumps toward a gold drum among hot air balloons](screenshots/first-place-cloud-bounce.jpg)  |        ![Two giant oranges roll downhill toward Pip](screenshots/first-place-orange-run.jpg)         |
+|                                      **1:15 · Lily Seesaw**                                       |                                         **1:36 · Neon Grid**                                         |
+| ![Pip jumps toward a ferry on the way to the lighthouse](screenshots/first-place-lily-seesaw.jpg) | ![Four finalists dodge a pink shockwave and collapsing tiles](screenshots/first-place-neon-grid.jpg) |
+
+## How to qualify
+
+Each match draws three different courses from six, then one of two finals. That gives **240 possible lineups**. A rematch always opens on a course you skipped in the previous match.
+
+The field shrinks from **16 → 10 → 6 → 4**. Each race ends when all qualifying spots are taken or 90 seconds run out. If spots remain, the game ranks unfinished racers by checkpoint, then by their furthest progress on solid ground. Whoever reached that point first wins the tie.
+
+| Course        | Tip                                                                                          |
+| ------------- | -------------------------------------------------------------------------------------------- |
+| Cloud Bounce  | Jump from a gold drum for extra height. Steer against the wind as you glide.                 |
+| Orange Run    | Watch the shadows to spot a gap between oranges, or ride the fan up to the shortcut.         |
+| Lily Seesaw   | Use another sprout’s weight to launch off the seesaw. Aim ahead of the moving ferries.       |
+| Candy Factory | Steer against the conveyor belts and cross just as a candy press lifts.                      |
+| Frost Pass    | Start turning before each gate. You’ll keep sliding on the ice.                              |
+| Star Express  | Aim for where the train will be when you land. Run under high lasers and jump over low ones. |
+
+In **Neon Grid**, leave tiles marked with an X and jump over the shockwaves. In **Last Petal**, jump the rotating bars as the flower sheds its petals. In both arenas, the last two sprouts play a best-of-three duel for gold.
+
+## Run locally
+
+Use Node.js 24 and pnpm 11. The repository pins pnpm 11.20.0.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm dev --host 127.0.0.1 --port 52061
 ```
 
-`db:migrate` applies generated Drizzle migrations to the local D1 database.
-Layerwise applies the same migrations to the project's production D1 database
-during publishing.
+Open [the local game](http://127.0.0.1:52061/) in Chrome. If you’re using Layerwise, its preview already runs the development server. To test multiplayer on one computer, open the invite link in a private window. For friends on other devices, share a room from the [live game](https://sproutisland.layerwise.site/). Development and production rooms use separate codes.
 
-## Important files
+Creating or joining a room requires internet access to the public PeerJS signaling service, even when playing solo. The game needs no database setup or separate match server.
 
-- `src/routes/`: TanStack Router file routes
-- `src/lib/auth.ts`: Better Auth server configuration
-- `src/lib/auth.functions.ts`: client-callable server functions
-- `src/db/schema.ts`: Drizzle schema
-- `vite.config.ts`: Cloudflare, TanStack Start, React, Tailwind, and Layerwise
-  plugins
-- `wrangler.jsonc`: local Worker, D1, Storage, and Email bindings
-- `src/lib/storage.ts`: Layerwise Storage types and helpers for `env.STORAGE`
-- `src/lib/email.ts`: Layerwise Email types for `env.EMAIL`
-- `src/lib/analytics.ts`: `track()` and types for custom analytics events
-- `src/lib/site.ts`: site name, share image, indexed address, and sitemap pages
-- `src/utils/seo.ts`: `seo()` head tags for each route
+## How it works
 
-## Storage
+- **Game loop.** The [host’s browser](src/game/net/room.ts) runs the [simulation](src/game/sim.ts) at 30 Hz. Bots use the same movement, jump, glide, and dive inputs as human players.
+- **Multiplayer.** [PeerJS](src/game/net/peer.ts) connects each guest to the host over WebRTC. A reliable channel carries rosters and results. A second channel carries inputs and [binary state updates](src/game/net/protocol.ts). The [client](src/game/client.ts) tracks unacknowledged inputs so it can replay them against the host’s latest snapshot.
+- **Rendering.** [Three.js](src/game/view.ts) builds the sprouts and courses from geometry. The renderer prefers WebGPU and falls back to WebGL 2. Open **How to play** to check the active renderer and switch between Smooth, High, and Ultra. Add `?webgl` to the URL to force WebGL 2.
+- **Interface and sound.** [React and TanStack Start](src/routes/index.tsx) handle the lobby, race HUD, and results. [Web Audio](src/game/audio.ts) mixes synthesized sounds with [Kenney’s CC0 samples](public/sfx/CREDITS.txt).
 
-Server code stores files with `env.STORAGE` from `cloudflare:workers`. Files
-are private by default; save keys (not URLs) in D1 and show private files with
-`env.STORAGE.signedUrl(key)`. The local preview and the published app share the
-project's one Storage, so files written while testing are real files.
+## Tests and production build
 
-## Search and sharing
+```sh
+pnpm test
+pnpm run check-types
+pnpm run build
+```
 
-Each route sets its head with `seo({ title, description, path })`, which adds
-the canonical URL and the link-preview tags that Google, Instagram, iMessage,
-and WhatsApp read. Signed-in and sign-in pages pass `noindex: true`.
-`/robots.txt` and `/sitemap.xml` are generated from `src/lib/site.ts`; add each
-public page to `sitemapPaths`. After connecting a custom domain, set `site.url`
-to it so search engines index one address.
+The [Node tests](tests/) cover course selection, physics, bot pacing, room behavior, and results. The following checks also need Chrome and internet access.
 
-## Email
+```sh
+# Exercise the WebRTC protocol in two isolated browsers.
+pnpm run test:rtc
 
-Server code sends transactional email with `env.EMAIL.send()` from
-`cloudflare:workers`: one recipient per email, `html` and/or `text`, and an
-optional `replyTo`. It returns `{ data, error }` and never throws for delivery
-problems, so check `error.code`. The local preview never sends real email:
-messages and sign-in codes appear under Email → Local in the Layerwise app.
-Published apps send from the project's address after the first publish.
+# With the dev server running, play a match and start a rematch.
+SHOTS=test-results/ GAME_URL=http://127.0.0.1:52061/ pnpm run test:browser --release
+```
 
-Keep secrets server-side. Variables prefixed with `VITE_` are included in the
-browser bundle. `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, and `AUTH_EMAIL_URL`
-belong in the Worker environment.
+Set `GAME_URL` to your server’s address if it uses a different port. The `SHOTS` prefix keeps test captures separate from the screenshots in this repository.
